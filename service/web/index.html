@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#08090A">
+<title>R45W</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<!-- Before the first paint, so a light-theme user never sees a dark flash.
+     Storage can throw when site data is blocked; the panel must load anyway. -->
+<script>try{if(localStorage.getItem("r45w-theme")==="light")document.documentElement.dataset.mode="light"}catch(e){}</script>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <span class="brand">R45W</span>
+    <div class="idline" id="idline">
+      <p class="model" id="model">Lenovo Legion R45w-30</p>
+      <p class="status" id="status" role="status"></p>
+    </div>
+    <button class="themebtn" id="theme" type="button">Light</button>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Panel">
+    <button class="tab" type="button" role="tab" id="tab-screen" aria-controls="p-screen" aria-selected="true">Screen</button>
+    <button class="tab" type="button" role="tab" id="tab-settings" aria-controls="p-settings" aria-selected="false" tabindex="-1">Settings</button>
+  </div>
+
+  <main class="panels">
+    <section class="panel" role="tabpanel" id="p-screen" aria-labelledby="tab-screen">
+      <p class="loading">Reading the monitor…</p>
+    </section>
+    <section class="panel" role="tabpanel" id="p-settings" aria-labelledby="tab-settings" hidden>
+      <p class="loading">Reading the monitor…</p>
+    </section>
+  </main>
+
+  <p class="sr" id="live" aria-live="polite"></p>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

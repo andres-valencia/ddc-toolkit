@@ -109,6 +109,10 @@ not reflect whether the windows are swapped. Writing `0x01` toggles the swap
 regardless of the register's current value — two writes of the same value swap
 twice. The real state is the low byte of `0xF4`.
 
+**A swap rewrites `0x60`**: its two bytes trade places (`0x0F31` became `0x310F`
+with the picture), so `0x60` always says what is on each side as you see it, and
+the swap flag never has to be applied on top.
+
 The monitor **ignores a swap that would change nothing**, i.e. when both windows
 show the same source.
 
@@ -138,6 +142,11 @@ then read or write the **value** in `0xF7`.
 
 Format: `<high byte: USB upstream><low byte: video input>`. Video codes are the
 same as `0x60`; USB codes follow `0xED` (`0x31`+ USB-C, `0x51`+ USB-B).
+
+They read back repeatably: `0x3131` in PC1 is USB-C video with the USB-C
+upstream, `0x5111` in PC2 is HDMI-1 with USB-B. Use the two-byte indices. `0x01`
+and `0x02` are sync technology and panel size, not the slots, and their values
+(`0x0007`, `0x1708`) are easy to mistake for a broken binding.
 
 Both slots are coupled and **the last pair written always ends up in PC1**, so
 to set a specific configuration write PC2 first. Artery always writes both, ~120

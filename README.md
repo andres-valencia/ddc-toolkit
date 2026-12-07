@@ -11,7 +11,7 @@ Runs on **Linux with `ddcutil`**, including over the DisplayPort of an NVIDIA
 card with the proprietary driver — the combination most often reported as
 broken.
 
-<img src="docs/ui-mobile.png" width="300" align="right" alt="The web interface on a phone: the screen drawn to scale with a source on each half, and the source picker open.">
+<img src="docs/ui-mobile.png" width="300" align="right" alt="The panel on a phone: the screen drawn to scale with a machine on each half, the four proportions below it, and the machines below those.">
 
 The monitor worked out so far is the **Lenovo Legion R45w-30**. Getting there
 meant mapping the manufacturer's undocumented registers — window layout, the
@@ -29,12 +29,32 @@ Two ways in, one core:
 
 ## The web interface
 
-Dark by default, light on a switch. The screen is drawn to scale, so what you
-see is the shape the monitor is actually in. Tap a half to change its source.
+Two tabs.
+
+**Screen** is the monitor drawn to scale, and the drawing is the control. Drag a
+machine onto a half, or tap the machine and then the half. Drag the seam to
+change the proportion; out to the edge goes full screen, and into the left third
+gives the right machine the wide side (the monitor only widens the left, so the
+panel swaps them for you). Tap the seam to swap. Nothing is sent until you let
+go, so one gesture is one command.
+
+**Settings** holds picture, sound and the monitor itself. Brightness, volume and
+every other level is a tile you drag anywhere on; the value is written once,
+when you let go. Colour, advanced settings and the monitor's details fold away.
+
+Every gesture also works by tapping alone and from the keyboard. On a wide
+screen both tabs sit side by side. Dark by default, light on a switch.
+
+<img src="docs/ui-settings.png" width="260" align="right" alt="The Settings tab on a phone: brightness and volume as tall level tiles, contrast as a wide one, then picture mode and sharpness.">
 
 | | |
 |---|---|
-| ![Dark](docs/ui-dark.png) | ![Light](docs/ui-light.png) |
+| ![The panel on a wide screen, dark](docs/ui-dark.png) | ![The panel on a wide screen, light](docs/ui-light.png) |
+
+The design rules, so that the next change keeps it consistent, are in
+[`DESIGN.md`](DESIGN.md).
+
+<br clear="right">
 
 ---
 
@@ -60,7 +80,7 @@ $ r45w
     Right window         MacBook (USB-C)
     Swap windows         not swapped
   Peripherals
-    Switch peripherals   on the USB-B upstream
+    Switch peripherals   on Workstation (USB-B)
     KVM                  Enabled
   Sound
     Volume               72
@@ -108,7 +128,20 @@ r45w alias hdmi-1 "Work laptop"
 r45w set left workstation       # aliases work as arguments too
 ```
 
-Aliases live in `~/.config/r45w/aliases.json` (override with `R45W_CONFIG`).
+The built-in KVM moves keyboard, mouse and webcam between two upstream USB
+ports. Say once which machine is on each, and the panel names machines instead
+of sockets:
+
+```bash
+r45w alias usb-b "Workstation"
+r45w alias usb-c "MacBook"
+```
+
+This is declared rather than detected. The monitor does store which video input
+is paired with each USB port, but that is a setting: it does not tell you where
+the USB cable actually goes.
+
+All of it lives in `~/.config/r45w/aliases.json` (override with `R45W_CONFIG`).
 Nothing machine-specific is hardcoded anywhere else.
 
 ### As a web service
@@ -136,6 +169,10 @@ systemctl --user daemon-reload && systemctl --user restart ddc-web
 
 Binding `0.0.0.0` would expose monitor control to the whole LAN.
 
+On a phone, *Add to Home Screen* gives it an icon and a window of its own. The
+panel ships a web app manifest asking for exactly that, but browsers only grant
+a full install over HTTPS; on a tailnet, `tailscale serve` can provide it.
+
 ---
 
 ## How it is put together
@@ -144,12 +181,16 @@ Binding `0.0.0.0` would expose monitor control to the whole LAN.
 lib/r45w.py          CORE. The control table plus read()/write().
                      Single source of truth; knows nothing about HTTP or UI.
 bin/r45w             CLI. Everything is doable without running the web service.
-service/ddc-web.py   HTTP layer and UI, generated from the same table.
+service/ddc-web.py   HTTP layer: one worker thread on the bus, a cached state,
+                     and the interface's files from a fixed list.
+service/web/         The interface: plain HTML, CSS and JS, with its own fonts
+                     and icons. No build step, nothing loaded from elsewhere.
 tools/ddc-snap       VCP register dump and diff, for further exploration.
+DESIGN.md            The interface's tokens and rules.
 ```
 
 **Adding a control is one entry in `CONTROLS` in `lib/r45w.py`.** It shows up in
-the CLI and the web UI on its own.
+the CLI and in the web interface's Settings tab, in its group, on its own.
 
 The backend is deliberately independent of the frontend: the web UI is just one
 client, and the monitor can be driven entirely from a shell or a script.
@@ -337,6 +378,9 @@ Read this before touching the monitor:
    it. Do not assert anything about it.
 5. **The I2C bus does not tolerate concurrency.** Everything goes through
    `flock` on the same lockfile, shared by the CLI, the service and `ddc-snap`.
+6. **Changing the interface?** Read [`DESIGN.md`](DESIGN.md) first. Its rules
+   are not taste: several of them exist because a design that ignored the bus
+   (cycling through sources, a write per slider movement) was worse to use.
 
 ---
 
@@ -399,6 +443,7 @@ Use it at your own risk. It is provided as-is, with no warranty of any kind.
 MIT — see [`LICENSE`](LICENSE). Do what you like with it; keep the copyright
 notice; there is no warranty.
 
-One exception, spelled out in that file: `reference/lenovo-vcp-codes.json` is
-Lenovo's own data file, reproduced unmodified for reference. All rights to it
-remain with Lenovo.
+Two exceptions, spelled out in that file. `reference/lenovo-vcp-codes.json` is
+Lenovo's own data file, reproduced unmodified for reference; all rights to it
+remain with Lenovo. The fonts in `service/web/fonts/` are Geist and Geist Mono,
+unmodified, under the SIL Open Font License 1.1 included beside them.

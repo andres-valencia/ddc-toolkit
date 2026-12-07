@@ -25,7 +25,13 @@ INPUT ALIASES
     r45w alias usb-c "MacBook"      name an input
     r45w alias usb-c --clear        remove one name
 
-    Aliases live in ~/.config/r45w/aliases.json (override with R45W_CONFIG).
+    The KVM moves keyboard, mouse and webcam between two upstream USB ports.
+    Say which machine is on each, and the panel names machines, not sockets:
+
+    r45w alias usb-b Silvestre      the machine on the USB-B upstream port
+    r45w alias usb-c MacBook        the machine on the USB-C upstream port
+
+    All of this lives in ~/.config/r45w/aliases.json (override with R45W_CONFIG).
 
 Environment: DDC_DISPLAY (default 1), DDC_LOCK, R45W_CONFIG.
 """
@@ -201,14 +207,38 @@ def cmd_help(args):
     print()
 
 
+UPSTREAM_ARGS = {"usb-b": 0x10, "usb-c": 0x00}
+
+
 def cmd_alias(args):
     aliases = r45w.load_aliases()
+    owners = r45w.load_kvm_owners()
     if not args:
         print()
         for code, port in r45w.PORTS.items():
             name = aliases.get(code)
-            print(f"    {port:<12} {G}{name}{X}" if name else f"    {port:<12} {D}(no alias){X}")
+            print(f"    {port:<16} {G}{name}{X}" if name else f"    {port:<16} {D}(no alias){X}")
+        print(f"\n  {D}keyboard, mouse and webcam{X}")
+        for arg, up in UPSTREAM_ARGS.items():
+            label = f"{r45w.UPSTREAMS[up]} upstream"
+            owner = owners.get(up)
+            print(f"    {label:<16} {G}{r45w.port_label(owner, aliases)}{X}" if owner is not None
+                  else f"    {label:<16} {D}(not declared: r45w alias {arg} <input>){X}")
         print(f"\n  {D}file: {r45w.CONFIG}{X}\n")
+        return
+    if args[0].strip().lower() in UPSTREAM_ARGS:
+        arg = args[0].strip().lower()
+        up, label = UPSTREAM_ARGS[arg], f"{r45w.UPSTREAMS[UPSTREAM_ARGS[arg]]} upstream"
+        if len(args) < 2:
+            die(f"usage: r45w alias {arg} <input>   |   r45w alias {arg} --clear")
+        if args[1] in ("--clear", "-c"):
+            owners.pop(up, None)
+            r45w.save_kvm_owners(owners)
+            print(f"  {label}: owner removed")
+            return
+        owners[up] = find_port(" ".join(args[1:]))
+        r45w.save_kvm_owners(owners)
+        print(f"  {label}: {G}{r45w.port_label(owners[up], aliases)}{X}")
         return
     code = find_port(args[0])
     if len(args) < 2:

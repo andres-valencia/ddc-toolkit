@@ -34,3 +34,11 @@ with Lenovo. If you would rather not rely on a redistributed copy, the same file
 ships with any Artery installation under
 
   C:\Program Files (x86)\Lenovo\LenovoDisplayControlCenterService\
+
+  service/web/fonts/geist.woff2
+  service/web/fonts/geist-mono.woff2
+
+These are the Geist and Geist Mono typefaces from the Geist project
+(https://github.com/vercel/geist-font), unmodified, licensed under the SIL Open
+Font License 1.1. Its full text is in service/web/fonts/OFL.txt, and the
+copyright notice travels in each font file's metadata.

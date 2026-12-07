@@ -49,21 +49,86 @@ CONFIG = os.environ.get("R45W_CONFIG") or os.path.join(
 PORTS = {0x0F: "DisplayPort", 0x31: "USB-C", 0x11: "HDMI-1", 0x12: "HDMI-2"}
 
 
-def load_aliases():
-    """User-defined names for the inputs, e.g. {0x31: "MacBook"}."""
+# The KVM's upstream USB ports, keyed the way 0xED reports them.
+UPSTREAMS = {0x10: "USB-B", 0x00: "USB-C"}
+_UPSTREAM_KEYS = {"usb-b": 0x10, "usb-c": 0x00}
+
+
+def _read_config():
     try:
         with open(CONFIG) as fh:
-            return {int(k, 0): str(v) for k, v in json.load(fh).items()}
-    except (OSError, ValueError, TypeError, AttributeError):
+            data = json.load(fh)
+    except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_config(data):
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    tmp = CONFIG + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    os.replace(tmp, CONFIG)          # atomic: never leaves half a file behind
+
+
+def _code_key(k):
+    try:
+        return int(k, 0)
+    except (ValueError, TypeError):
+        return None
+
+
+def load_aliases():
+    """User-defined names for the inputs, e.g. {0x31: "MacBook"}.
+
+    The file also holds other settings, so keys that are not input codes are
+    skipped rather than treated as an error."""
+    return {c: str(v) for k, v in _read_config().items()
+            if (c := _code_key(k)) is not None}
 
 
 def save_aliases(aliases):
-    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
-    with open(CONFIG, "w") as fh:
-        json.dump({f"0x{k:02x}": v for k, v in sorted(aliases.items())}, fh,
-                  indent=2, ensure_ascii=False)
-        fh.write("\n")
+    data = {k: v for k, v in _read_config().items() if _code_key(k) is None}
+    data.update({f"0x{k:02x}": v for k, v in sorted(aliases.items())})
+    _write_config(data)
+
+
+def load_kvm_owners():
+    """Which input sits on each upstream USB port, e.g. {0x10: 0x0F}.
+
+    The monitor's own bindings (indices 0x0107/0x0207) are a setting and do not
+    say where the USB cable goes, so this is declared once by the user
+    (r45w alias usb-b <input>), like input names."""
+    raw = _read_config().get("kvm")
+    owners = {}
+    for name, code in (raw.items() if isinstance(raw, dict) else ()):
+        up, c = _UPSTREAM_KEYS.get(str(name).lower()), _code_key(str(code))
+        if up is not None and c in PORTS:
+            owners[up] = c
+    return owners
+
+
+def save_kvm_owners(owners):
+    data = _read_config()
+    names = {v: k for k, v in _UPSTREAM_KEYS.items()}
+    data["kvm"] = {names[up]: f"0x{c:02x}" for up, c in sorted(owners.items())}
+    if not data["kvm"]:
+        del data["kvm"]
+    _write_config(data)
+
+
+def upstream_label(up, aliases=None, owners=None):
+    """'USB-B upstream', or 'Silvestre (USB-B)' once its owner is declared."""
+    owners = load_kvm_owners() if owners is None else owners
+    port = UPSTREAMS.get(up)
+    if port is None:
+        return f"0x{up:04x}"
+    if up in owners:
+        aliases = load_aliases() if aliases is None else aliases
+        code = owners[up]
+        return f"{aliases.get(code) or PORTS[code]} ({port})"
+    return f"{port} upstream"
 
 
 def port_label(code, aliases=None):
@@ -353,6 +418,9 @@ def text_of(c, val, aliases=None):
     if val is None:
         return "-"
     raw = f"0x{val:04x}" if isinstance(val, int) else str(val)
+    if c["key"] in ("kvm_switch", "peripherals"):
+        label = upstream_label(val, aliases)
+        return f"on {label}" if c["key"] == "kvm_switch" else label
     if "labels" in c:
         return c["labels"].get(val, raw)
     if c["type"] == "enum":
