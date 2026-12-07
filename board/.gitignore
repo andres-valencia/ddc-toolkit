@@ -1,0 +1,3 @@
+.pio/
+passwords.json
+src/generated.h

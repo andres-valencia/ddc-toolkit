@@ -34,7 +34,14 @@ INPUT ALIASES
 
     All of this lives in ~/.config/r45w/aliases.json (override with R45W_CONFIG).
 
-Environment: DDC_DISPLAY (default 1), DDC_LOCK, R45W_CONFIG.
+WITHOUT A COMPUTER
+    With the wifi board in board/ wired to the monitor, send everything through
+    it. Two devices talking to the monitor at once garble each other's answers.
+
+    r45w board 192.168.1.50         use the board at that address
+    r45w board --clear              back to this computer's video cable
+
+Environment: DDC_DISPLAY (default 1), DDC_LOCK, R45W_CONFIG, R45W_BOARD.
 """
 
 import json
@@ -262,6 +269,13 @@ def cmd_alias(args):
     print(f"  {r45w.PORTS[code]}: {G}{aliases[code]}{X}")
 
 
+def cmd_board(args):
+    if args:
+        r45w.save_board(None if args[0] in ("--clear", "-c") else args[0])
+    print(f"  through the board at {G}{r45w.board()}{X}" if r45w.board()
+          else "  through this computer's video cable")
+
+
 def cmd_json(_=None):
     try:
         st = r45w.read()
@@ -272,7 +286,7 @@ def cmd_json(_=None):
 
 
 COMMANDS = {"state": cmd_state, "list": cmd_list, "get": cmd_get, "set": cmd_set,
-            "help": cmd_help, "json": cmd_json, "alias": cmd_alias,
+            "help": cmd_help, "json": cmd_json, "alias": cmd_alias, "board": cmd_board,
             "swap": lambda _: cmd_set(["swap", "1"]),
             "kvm": lambda _: cmd_set(["kvm_switch", "1"])}
 

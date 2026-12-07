@@ -20,10 +20,12 @@ built-in KVM, per-window inputs — none of which appear in the MCCS standard.
 entry, and [what carries over to other monitors](#using-this-on-a-different-monitor)
 is written down.
 
-Two ways in, one core:
+Three ways in, one core:
 
 - `r45w`, a CLI where everything is doable and scriptable.
 - A small web service on your own network, for the phone in your pocket.
+- The same panel on a [small wifi board](board/README.md) wired to a spare HDMI
+  input, for when no computer is on.
 
 <br clear="right">
 
@@ -66,9 +68,9 @@ The design rules, so that the next change keeps it consistent, are in
 
 DDC/CI rides the video link itself, so any modern digital connection carries it:
 the controlling machine talks to the monitor over its own cable, whichever port
-that is. What is **verified here** is DisplayPort on NVIDIA's proprietary
-driver. HDMI and USB-C as the control link should work the same and are
-**untested in this project**.
+that is. What is **verified here** is DisplayPort and HDMI on NVIDIA's
+proprietary driver, and HDMI from a microcontroller. USB-C as the control link
+should work the same and is **untested in this project**.
 
 One difference worth knowing: over DisplayPort and USB-C the I2C lines are
 multiplexed onto the AUX channel, while over HDMI and DVI they sit on dedicated
@@ -182,6 +184,17 @@ On a phone, *Add to Home Screen* gives it an icon and a window of its own. The
 panel ships a web app manifest asking for exactly that, but browsers only grant
 a full install over HTTPS; on a tailnet, `tailscale serve` can provide it.
 
+### Without a computer
+
+[`board/`](board/README.md) puts the same panel on an ESP8266 board wired to a
+spare HDMI input: parts, wiring, checks and flashing are all there. Once it is
+running, send the computer's commands through it too, because two devices
+talking to the monitor at once garble each other's answers:
+
+```bash
+r45w board 192.168.1.50         # the board's address; --clear to undo
+```
+
 ---
 
 ## How it is put together
@@ -194,12 +207,15 @@ service/ddc-web.py   HTTP layer: one worker thread on the bus, a cached state,
                      and the interface's files from a fixed list.
 service/web/         The interface: plain HTML, CSS and JS, with its own fonts
                      and icons. No build step, nothing loaded from elsewhere.
+board/               The same panel as firmware for a wifi board. Its control
+                     table and interface are generated from the two above.
 tools/ddc-snap       VCP register dump and diff, for further exploration.
 DESIGN.md            The interface's tokens and rules.
 ```
 
 **Adding a control is one entry in `CONTROLS` in `lib/r45w.py`.** It shows up in
-the CLI and in the web interface's Settings tab, in its group, on its own.
+the CLI and in the web interface's Settings tab, in its group, on its own. The
+board needs flashing again to pick it up.
 
 The backend is deliberately independent of the frontend: the web UI is just one
 client, and the monitor can be driven entirely from a shell or a script.
@@ -389,6 +405,8 @@ Read this before touching the monitor:
    it. Do not assert anything about it.
 5. **The I2C bus does not tolerate concurrency.** Everything goes through
    `flock` on the same lockfile, shared by the CLI, the service and `ddc-snap`.
+   Nor does the monitor across inputs: a lockfile cannot stop another device, so
+   with a [board](board/README.md) in use everything goes through it.
 6. **Changing the interface?** Read [`DESIGN.md`](DESIGN.md) first. Its rules
    are not taste: several of them exist because a design that ignored the bus
    (cycling through sources, a write per slider movement) was worse to use.

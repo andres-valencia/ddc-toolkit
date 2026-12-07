@@ -147,6 +147,10 @@ not reflect whether the windows are swapped. Writing `0x01` toggles the swap
 regardless of the register's current value — two writes of the same value swap
 twice. The real state is the low byte of `0xF4`.
 
+That byte depends on who asks. At the same moment, with DisplayPort in the right
+window, it read `1` over DisplayPort and `0` over an HDMI-2 that was not on
+screen. Over an input that is not showing, do not trust it.
+
 **A swap rewrites `0x60`**: its two bytes trade places (`0x0F31` became `0x310F`
 with the picture), so `0x60` always says what is on each side as you see it, and
 the swap flag never has to be applied on top.
@@ -231,6 +235,10 @@ software can tell.
 - **Cost is per invocation, not per feature**: one feature ~1.0 s, four ~0.73 s,
   fifteen ~2.3 s. Batch every read into one call.
 - **The I2C bus does not tolerate concurrency.** Serialise with a lock.
+- **Nor do two inputs at once.** Answers are prepared in one place for every
+  input: while `ddcutil` polled over DisplayPort, a board asking over HDMI-2 got
+  answers to `ddcutil`'s questions, all zeros, or one byte repeated, in up to 39%
+  of reads. Alone, 0 of 209. The index in `0xF8` can get crossed the same way.
 - **The I2C bus number is not stable across boots.** Select by display number
   (`-d 1`) or by serial, never by device path.
 - **`ddcutil` writes to the system journal on its own**, regardless of whether

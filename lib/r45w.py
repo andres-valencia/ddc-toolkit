@@ -30,11 +30,14 @@ reading 0xF7 - otherwise you read the PREVIOUS index's value.
 WARNING: never write 0xF6, it locks the monitor. Recover with `setvcp 0xF6 x00`.
 """
 
+import http.client
 import json
 import os
 import re
 import subprocess
 import time
+import urllib.error
+import urllib.request
 
 DISPLAY = os.environ.get("DDC_DISPLAY", "1")
 LOCK = os.environ.get(
@@ -395,6 +398,75 @@ def _ddcutil(args, timeout=60, extra=(), quiet=0):
         return None
 
 
+# ------------------------------------------------------------------- board --
+#
+# board/ holds firmware for a small wifi board wired to a spare HDMI input. The
+# monitor builds its answers in one place for all its inputs, so two devices
+# asking at once get each other's, or garbage. With a board declared
+# (r45w board <address>), everything here goes through it instead of ddcutil.
+
+def board():
+    return os.environ.get("R45W_BOARD") or _read_config().get("board")
+
+
+def save_board(address):
+    data = _read_config()
+    data.pop("board", None)
+    if address:
+        data["board"] = address
+    _write_config(data)
+
+
+def _ask_board(path, method="GET"):
+    for last in (False, False, True):
+        try:
+            req = urllib.request.Request(f"http://{board()}{path}", method=method)
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return json.load(r)
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            if last or isinstance(e, urllib.error.HTTPError):
+                raise MonitorError(f"the board at {board()} is not answering ({e})")
+            time.sleep(0.5)
+
+
+def _read_board(aliases, fresh=True):
+    """The board answers from memory. `fresh` asks it to look at the monitor again
+    and waits for that; changes being applied go first and do not count as delay."""
+    start = idle = time.time()
+    s = _ask_board("/api/state" + ("?fresh=1" if fresh else ""))
+    while s["age"] is None or fresh and (
+            s["inflight"] or s["age"] / 1000 > max(1.5, time.time() - start)):
+        if s["inflight"]:
+            idle = time.time()
+        if time.time() - idle > 12 or time.time() - start > 90:
+            raise MonitorError(s["error"] or "the board cannot read the monitor")
+        time.sleep(0.3)
+        s = _ask_board("/api/state")
+    values = {c["key"]: c["value"] for c in s["controls"]}
+    state = {c["key"]: {"value": values.get(c["key"]), "max": c.get("max"),
+                        "text": text_of(c, values.get(c["key"]), aliases)}
+             for c in CONTROLS if c["read"]}
+    state["_layout"] = {"value": {"full": 0, "pip": 1}.get(values["mode"], 2), "text": s["layout"]}
+    state["_inset"] = {"value": s["inset"], "text": ""}
+    if s["inset"]:
+        state["inset_size"]["text"] = "{2}x{3}".format(*s["inset"])
+    return state
+
+
+def _write_board(key, value):
+    try:
+        _ask_board(f"/api/control/{key}/{value}", "POST")
+        start = time.time()
+        while time.time() - start < 60:
+            time.sleep(0.2)
+            s = _ask_board("/api/state")
+            if key not in s["inflight"]:
+                return s["error"]
+    except MonitorError as e:
+        return str(e)
+    return "the board is still applying the change"
+
+
 def _parse(out):
     res = {}
     for m in _RAW.finditer(out):
@@ -481,6 +553,8 @@ def read(indexed=True, aliases=None):
     round trip each. The web service uses that for its frequent refresh.
     """
     aliases = load_aliases() if aliases is None else aliases
+    if board():
+        return _read_board(aliases)
     r = _ddcutil(["-v", "getvcp"] + BULK)
     if r is None:
         raise MonitorError("monitor not responding (powered off or unplugged?)")
@@ -586,6 +660,9 @@ def write(key, value, previous=None):
     if value not in valid_values(c):
         return f"value not allowed for '{c['name']}': {value}"
 
+    if board():
+        return _write_board(key, value)
+
     target, _, enc = c["write"].partition(":")
 
     if target == "window":
@@ -641,6 +718,9 @@ def write(key, value, previous=None):
 def read_index(index):
     """Re-read one index-based value. After changing the KVM there is no reason
     to pay for all five of them."""
+    if board():
+        key = next(c["key"] for c in CONTROLS if c["read"] == f"kvm:0x{index:02X}")
+        return read()[key]["value"]
     return _read_indexed(index)
 
 
@@ -648,6 +728,11 @@ def wait_until_stable(limit=25, indexed=False):
     """Two identical consecutive reads. A layout change takes up to ~10 s and
     the monitor stops answering DDC while it recomposes: waiting a fixed time
     yields mid-transition reads, which look a lot like 'no effect'."""
+    if board():                      # it has already waited for that
+        try:
+            return _read_board(load_aliases(), fresh=False)
+        except MonitorError:
+            return None
     start, prev = time.time(), None
     while time.time() - start < limit:
         try:
