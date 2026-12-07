@@ -36,8 +36,8 @@ machine onto a half, or tap the machine and then the half. Drag the seam to
 change the proportion; out to the edge goes full screen, and into the left third
 gives the right machine the wide side (the monitor only widens the left, so the
 panel swaps them for you). Tap the seam to swap. PIP has its own button: the left
-machine fills the screen and the right one becomes the inset. Nothing is sent
-until you let go, so one gesture is one command.
+machine fills the screen and the right one becomes the inset, which you drag
+anywhere; its shape and size are in Settings. Nothing is sent until you let go, so one gesture is one command.
 
 **Settings** holds picture, sound and the monitor itself. Brightness, volume and
 every other level is a tile you drag anywhere on; the value is written once,
@@ -253,7 +253,7 @@ so the next person can skip them.
 
 | Works by command | Does not |
 |---|---|
-| Layout: full screen · PBP 50/50 · PBP 2/3+1/3 · PIP | Moving or resizing the PIP inset |
+| Layout: full screen · PBP 50/50 · PBP 2/3+1/3 · PIP, with the inset's position, shape and size | A PIP inset smaller than 1280x360 |
 | Source of **both windows**, in a single write | Choosing whether audio follows the left or right window |
 | Swapping windows — **audio follows them** | Dynamic contrast |
 | KVM: switch, enable/disable, and read its state | Overclock and True Split (readable, not writable) |

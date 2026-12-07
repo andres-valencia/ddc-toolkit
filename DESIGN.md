@@ -147,6 +147,9 @@ drag it.
 - **Proportions.** Right wide, Even, Left wide, Full and PIP, each drawn. The
   monitor can only widen the left, so *Right wide* swaps first. It says so while
   you drag ("· swaps").
+- **PIP inset.** Drag it anywhere; near an edge or the middle it snaps. Six
+  buttons, shown only in PIP, are the tap and keyboard path. Its shape and size
+  are in Settings, disabled outside PIP because the monitor ignores them there.
 - **Machines.** One chip per input. A two-cell glyph shows where it is; a
   keyboard mark shows which machine has the peripherals.
 - **Level tile.** The whole tile is the slider. Drag anywhere; the fill rises
@@ -217,7 +220,6 @@ folding animation and the view transitions; every change then happens at once.
 - **Installing as an app.** The manifest asks for a standalone window, but
   browsers grant a full install only over HTTPS. Over plain HTTP it is a
   home-screen shortcut.
-- **PIP's inset is not to scale.** The real one is a quarter of the width and
-  height; drawn that small it could not be read or tapped. Its place, top right,
-  is fixed too: moving it with the joystick does not move the drawing.
+- **PIP's inset is not always to scale.** It is drawn where it is and in its
+  shape, but never smaller than can be read and tapped.
 - **Fonts** cover Latin and Latin-1. Other scripts fall back to the system face.

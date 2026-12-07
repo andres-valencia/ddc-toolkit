@@ -110,6 +110,7 @@
   function gEnum(key, val) {
     return function () {
       var c = C[key]; if (!c) return;
+      c.value = val; c.text = "";
       (c.options || []).forEach(function (o) { if (o.val === val) { c.value = o.state; c.text = o.txt; } });
       if (key === "mode" && c.value === "full" && C.right) C.right.value = null;
     };
@@ -219,7 +220,7 @@
     /* not on the seam: only its button gets there */
     {k: "pip",   pos: null,   t: "PIP",        w: null,   aria: "Picture in picture. The left machine fills the screen, the right one is the inset."}
   ];
-  var scr, panes = [], seam, tag, stopBtns, chips;
+  var scr, panes = [], seam, tag, stopBtns, chips, corners, cornerBtns = [];
   var armed = null, aim = null, pickSide = null, kpi = null;
 
   function glyph(w) {
@@ -272,6 +273,7 @@
       var p = el("button", "pane"); p.type = "button"; p.dataset.side = side;
       p.appendChild(el("span", "who")); p.appendChild(el("span", "port")); p.appendChild(el("span", "hint"));
       p.onclick = function () {
+        if (eatInset) { eatInset = false; return; }
         if (armed != null) { var c = armed; armed = null; aim = null; place(side, c); paint(); return; }
         pickSide = pickSide === side ? null : side; paint();
         if (pickSide) say("Choose a machine for the " + (two() ? spot(side) : "screen") + ".");
@@ -295,6 +297,17 @@
     });
     P.appendChild(stops);
 
+    /* only in PIP: the tap and keyboard path for dragging the inset */
+    corners = el("div", "corners"); corners.setAttribute("role", "group"); corners.setAttribute("aria-label", "Inset position");
+    cornerBtns = ((C.inset && C.inset.options) || []).map(function (o) {
+      var b = el("button", "stop", o.txt); b.type = "button"; b.dataset.val = o.val;
+      b.setAttribute("aria-label", "Inset " + o.txt.toLowerCase());
+      b.onclick = function () { moveInset(o.val); };
+      corners.appendChild(b);
+      return b;
+    });
+    P.appendChild(corners);
+
     var tray = el("div", "tray"); tray.setAttribute("role", "group"); tray.setAttribute("aria-label", "Machines");
     chips = INPUTS.map(function (i) {
       var b = el("button", "mchip"); b.type = "button"; b.dataset.code = i.code;
@@ -308,12 +321,54 @@
       return b;
     });
     P.appendChild(tray);
-    wireSeam();
+    wireSeam(); wireInset();
     app.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
       if (ghost) endDrag(false);
       else if (pickSide != null) { pickSide = null; paint(); }
     });
+  }
+
+  /* the PIP inset: drag it anywhere. A position is down * 101 + across, each
+     0-100; near an edge or the middle it snaps. */
+  function snap(at, room) {
+    var p = room > 1 ? at / room * 100 : 0;
+    return p < 8 ? 0 : p > 92 ? 100 : Math.abs(p - 50) < 6 ? 50 : Math.round(p);
+  }
+  var idrag = null, eatInset = false;
+  function moveInset(v) {
+    if (!C.inset || C.inset.value === v) { paint(); return; }
+    command("inset", v, gEnum("inset", v));
+    say("Inset moved" + (C.inset.text ? " to the " + C.inset.text.toLowerCase() : "") + ".");
+  }
+  function wireInset() {
+    var p = panes[1];
+    function finish(commit) {
+      var d = idrag; idrag = null; if (!d || !d.drag) return;
+      var q = p.getBoundingClientRect(), r = scr.getBoundingClientRect();
+      p.style.translate = ""; scr.classList.remove("insetdrag");
+      eatInset = commit; setTimeout(function () { eatInset = false; }, 0);
+      if (commit) moveInset(snap(q.top - r.top, r.height - q.height) * 101 + snap(q.left - r.left, r.width - q.width)); else paint();
+    }
+    p.addEventListener("pointerdown", function (e) {
+      eatInset = false;
+      if (e.button !== 0 || idrag || layout() !== "pip" || armed != null || !C.inset) return;
+      idrag = {id: e.pointerId, x: e.clientX, y: e.clientY, drag: false};
+      p.setPointerCapture(e.pointerId);
+    });
+    p.addEventListener("pointermove", function (e) {
+      if (!idrag || e.pointerId !== idrag.id) return;
+      var dx = e.clientX - idrag.x, dy = e.clientY - idrag.y;
+      if (!idrag.drag) {
+        if (Math.hypot(dx, dy) < 6) return;
+        idrag.drag = true; scr.classList.add("insetdrag");
+        var q = p.getBoundingClientRect(), r = scr.getBoundingClientRect();
+        idrag.l = r.left - q.left; idrag.r = r.right - q.right; idrag.t = r.top - q.top; idrag.b = r.bottom - q.bottom;
+      }
+      p.style.translate = Math.max(idrag.l, Math.min(idrag.r, dx)) + "px " + Math.max(idrag.t, Math.min(idrag.b, dy)) + "px";
+    });
+    p.addEventListener("pointerup", function (e) { if (idrag && e.pointerId === idrag.id) finish(true); });
+    p.addEventListener("pointercancel", function () { finish(false); });
   }
 
   /* the seam: drag to resize, tap to swap, arrows to preview then Enter */
@@ -445,6 +500,15 @@
   function paintScreen() {
     var l = layout(), full = l === "full", pip = l === "pip", dragging = scr.classList.contains("dragging");
     scr.classList.toggle("pip", pip);
+    var box = (S && S.inset) || [0, 0, 1280, 360], at = C.inset && C.inset.value != null ? C.inset.value : 100;
+    var iw = Math.max(32, box[2] / 51.2), ih = Math.max(56, box[3] / 14.4);
+    var x = (100 - iw) * (at % 101) / 100, y = (100 - ih) * Math.floor(at / 101) / 100;
+    var leftRoom = x >= 100 - iw - x;          /* the main name goes where there is more room */
+    var geo = {iw: iw, ih: ih, ix: x, iy: y, pl: leftRoom ? 0 : x + iw, pr: leftRoom ? 100 - x : 0,
+               kx: leftRoom ? x : x + iw, ky: y > 100 - ih - y ? y : y + ih};
+    Object.keys(geo).forEach(function (k) { scr.style.setProperty("--" + k, geo[k] + "%"); });
+    corners.hidden = !pip;
+    cornerBtns.forEach(function (b) { b.setAttribute("aria-pressed", String(+b.dataset.val === at)); });
     if (!dragging) scr.style.setProperty("--seam", seamPos());
     scr.toggleAttribute("data-full", full);
     panes.forEach(function (p, i) {
@@ -493,7 +557,7 @@
      ====================================================================== */
   var SECTIONS = [
     {t: "Picture & sound", groups: ["sound", "image", "color"]},
-    {t: "Monitor",         groups: ["kvm", "power", "advanced", "info"]}
+    {t: "Monitor",         groups: ["kvm", "pip", "power", "advanced", "info"]}
   ];
   var FOLDED = {color: 1, advanced: 1, info: 1};
   var TITLES = {info: "About this monitor"};
@@ -558,8 +622,21 @@
       var cur = C[key]; if (!cur) return;
       val.textContent = cur.text;
       bs.forEach(function (x) { x.b.setAttribute("aria-pressed", String(active(cur, x.o))); });
+      if (key === "inset_size") paintSizes(cur, bs, val);
     });
     return w;
+  }
+  /* A size is a width; what it comes to depends on the shape. Wide ones that
+     the panel's height cuts down to the same thing are shown once. */
+  function paintSizes(cur, bs, val) {
+    var shape = C.inset_shape, sizes = null, seen = {};
+    ((shape && shape.options) || []).forEach(function (o) { if (active(shape, o)) sizes = o.sizes; });
+    bs.forEach(function (x) {
+      var t = sizes ? sizes[x.o.val].join(" × ") : x.o.txt;
+      x.b.querySelector(".t").textContent = t;
+      x.b.hidden = !!seen[t]; seen[t] = 1;
+      if (active(cur, x.o)) val.textContent = t;
+    });
   }
   function actionRow(c) {
     var key = c.key, w = el("div", "set"), line = el("div", "line");
@@ -657,6 +734,14 @@
           else if (c.type === "enum") box.body.appendChild(enumRow(c));
           else if (c.type === "action") box.body.appendChild(actionRow(c));
         });
+        if (gk === "pip") {                  /* the monitor only takes these while in PIP */
+          var only = el("p", "note-s", "Available while the screen is in PIP.");
+          box.body.appendChild(only);
+          paints.push(function () {
+            var on = layout() === "pip"; only.hidden = on;
+            box.querySelectorAll("button").forEach(function (b) { b.disabled = !on; });
+          });
+        }
         P.appendChild(box);
       });
     });

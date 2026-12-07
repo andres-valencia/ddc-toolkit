@@ -24,6 +24,7 @@ Product code `0x67b1`, MCCS 2.2, firmware (`0xC9`) `0x0101`.
 | `0xF5` | **Layout** | `0x0000` full screen · `0x0101` PBP 50/50 · `0x0401` PBP 2/3+1/3 |
 | `0xF2` | `0x01` swaps the windows (toggles) · `0x00` turns PBP off | |
 | `0xA5` | **Window mode, and the only way into PIP** | `0x0100` PIP · `0x0200` PBP · `0x0000` full screen |
+| `0x95` `0x96` `0x97` `0x98` | **PIP inset**: left, top, right, bottom — see below | in pixels of the 5120x1440 panel |
 | `0xD6` | Power | `0x01` on · `0x04` standby · `0x05` full off |
 | `0xF9` | Picture mode | `0x0A` Standard · `01` FPS1 · `02` FPS2 · `03` Racing · `04` RTS · `05` Game1 · `06` Game2 |
 | `0x10` `0x12` | Brightness, contrast | 0-100 |
@@ -120,6 +121,24 @@ Check `0xF4` afterwards and send it again if needed.
 
 It reads `0x0100` in PIP and `0x0000` in every other layout, PBP included, so
 take the layout from `0xF4`.
+
+### Moving and resizing the inset
+
+In PIP, `0x95`-`0x98` move and resize the inset at once, with no blackout. All
+four read back as pixels of the panel.
+
+| Register | Reads | Writing it |
+|---|---|---|
+| `0x95` `0x96` | left, top | **moves** the inset whole |
+| `0x97` `0x98` | right, bottom | puts that edge there, which **resizes** it |
+
+The smallest inset is 1280x360. An edge too close to the opposite one is pushed
+out to that minimum, and a move that would leave the panel is pulled back. Width
+and height are otherwise independent: 1280x720, 1600x900 and 1440x1440 all work.
+The monitor remembers the size after leaving PIP.
+
+Write one register per call; several in one `setvcp` partly got lost. And keep
+every step legal: grow after moving, shrink before (`_place_inset()` does this).
 
 ## `0xF2` — swapping the windows
 
@@ -226,8 +245,14 @@ software can tell.
   monitor does offer 5120x1440, and both the driver and GNOME list it, but GNOME
   (50.1, Wayland) stays at the 2560x1440 it used in PBP, and still does after
   going on to full screen. From PBP straight to full screen it recovers by
-  itself. To fix it by hand, with your own connector name:
+  itself, if the bus is left alone (next point). To fix it by hand, with your own connector name:
   `gdctl set --logical-monitor --primary --monitor DP-4 --mode 5120x1440@59.980`.
+- **Leave the bus alone for a few seconds after a layout change.** The video
+  driver re-reads the EDID then, over the same wires. With `ddcutil` polling
+  meanwhile, NVIDIA's driver (595.112) failed 4 times out of 7 going from PBP to
+  full screen: it used a generic EDID (vendor `NVD`) and the desktop fell to
+  1920x1080. With the bus quiet it never failed in 11. The re-read was over
+  within 2.5 s; the tools wait 4.
 
 ## Operational consequences
 
@@ -318,7 +343,7 @@ Windows.
 |---|---|
 | `0xF0` is the secondary window's input | Named *Audio Source* by Lenovo, and inert |
 | `0xE0` is the PBP mode register | It is Over Drive. The layout lives in `0xF5` |
-| `0x95`-`0x98` are usable window geometry | Inert; never reflect the real layout |
+| `0x95`-`0x98` are inert window geometry | They are the PIP inset, and only act in PIP |
 | The secondary window cannot be read or written | Both, via the high byte of `0x60` |
 | `0x60` ignores its high byte | That byte *is* the right window |
 | `0xED` is the KVM control | It is the KVM's status register |

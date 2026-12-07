@@ -151,9 +151,23 @@ def _input_options(aliases=None):
 # read:   "<VCP>:<field>"  field = sl | sh | val   ·  "kvm:<index>"  ·  None
 # write:  "<VCP>:<enc>"    enc   = byte | high | word ·  "kvm:<index>" · None
 #         "window:<field>" one half of 0x60  ·  "layout:word" 0xF5, or 0xA5 for PIP
+#         "inset:<what>"   0x95-0x98, see _place_inset
 # slow:   the write recomposes the picture; wait for the state to settle
 #
 PIP = 0x0100     # written to 0xA5, not to 0xF5
+PANEL_W, PANEL_H = 5120, 1440
+SPOT = 101       # an inset position is down * SPOT + across, each 0-100
+# What is sold as 21:9 is really 64:27: 2560x1080, and half of it 1280x540.
+SHAPES = [(32, 9), (64, 27), (16, 9), (4, 3), (1, 1)]
+WIDTHS = [1280, 1600, 1920, 2560]
+
+
+def _inset_size(shape, width):
+    a, b = divmod(shape, 100)
+    w = min(width, PANEL_H * a // b)
+    return [w, max(360, w * b // a)]
+
+
 
 CONTROLS = [
     # --- layout ---
@@ -182,6 +196,29 @@ CONTROLS = [
      "labels": {0: "not swapped", 1: "swapped"},
      "help": "Swaps the two windows. Audio follows them. The monitor ignores "
              "this when both windows show the same source."},
+    {"key": "inset", "name": "PIP position", "group": "layout",
+     "type": "enum", "read": "derived:inset", "write": "inset:spot", "slow": True,
+     "help": "Where the PIP inset sits. Only in PIP. By name, or as two numbers, "
+             "e.g. 30,80: how far across and down, 0-100, with 100 touching the edge.",
+     "valid": range(SPOT * SPOT),
+     "options": [
+         {"txt": "Top left", "val": 0}, {"txt": "Top center", "val": 50},
+         {"txt": "Top right", "val": 100},
+         {"txt": "Bottom left", "val": 100 * SPOT},
+         {"txt": "Bottom center", "val": 100 * SPOT + 50},
+         {"txt": "Bottom right", "val": 100 * SPOT + 100},
+     ]},
+    {"key": "inset_shape", "name": "Shape", "group": "pip",
+     "type": "enum", "read": "derived:inset_shape", "write": "inset:shape", "slow": True,
+     "help": "Aspect ratio of the PIP inset. Only in PIP.",
+     "options": [{"txt": "21:9" if a == 64 else f"{a}:{b}", "val": a * 100 + b,
+                  "sizes": {w: _inset_size(a * 100 + b, w) for w in WIDTHS}}
+                 for a, b in SHAPES]},
+    {"key": "inset_size", "name": "Size", "group": "pip",
+     "type": "enum", "read": "derived:inset_size", "write": "inset:size", "slow": True,
+     "help": "Width of the PIP inset in pixels of the panel; the height follows from "
+             "its shape. 1280 is the monitor's minimum. Only in PIP.",
+     "options": [{"txt": str(w), "val": w} for w in WIDTHS]},
     {"key": "power", "name": "Screen", "group": "power",
      "type": "enum", "read": "0xD6:sl", "write": "0xD6:byte", "slow": True,
      "help": "The monitor keeps answering DDC/CI while off, so it can be turned "
@@ -312,6 +349,7 @@ GROUPS = [
     ("kvm",      "Peripherals", "kvm_switch"),
     ("sound",    "Sound",       "volume"),
     ("image",    "Picture",     "picture_mode"),
+    ("pip",      "PIP inset",   None),
     ("power",    "Power",       "power"),
     ("color",    "Colour",      "color_preset"),
     ("advanced", "Advanced",    None),
@@ -340,11 +378,19 @@ def options_of(c, aliases=None):
     return opts(aliases) if callable(opts) else (opts or [])
 
 
-def _ddcutil(args, timeout=60, extra=()):
+# After a layout change the video driver re-reads the monitor's EDID over the same
+# wires. Ask the monitor anything meanwhile and the driver can fail, fall back to
+# a generic EDID and leave the desktop at 1920x1080. So: hold the lock, in silence.
+QUIET = 4
+
+
+def _ddcutil(args, timeout=60, extra=(), quiet=0):
+    cmd = ["ddcutil", "--syslog", "NEVER", *extra, "-d", DISPLAY, *args]
+    if quiet:
+        cmd = ["sh", "-c", f'"$@"; rc=$?; sleep {quiet}; exit $rc', "sh"] + cmd
     try:
-        return subprocess.run(
-            ["flock", LOCK, "ddcutil", "--syslog", "NEVER", *extra, "-d", DISPLAY]
-            + list(args), capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(["flock", LOCK] + cmd, capture_output=True,
+                              text=True, timeout=timeout)
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return None
 
@@ -380,6 +426,54 @@ def _read_indexed(index, tries=3):
     return prev
 
 
+def _read_inset():
+    """[x, y, width, height] of the PIP inset, on the 5120x1440 panel."""
+    r = _ddcutil(["-v", "getvcp", "0x95", "0x96", "0x97", "0x98"])
+    raw = _parse(r.stdout) if r else {}
+    if not all(k in raw for k in ("95", "96", "97", "98")):
+        return None
+    x, y, right, bottom = (raw[k]["val"] for k in ("95", "96", "97", "98"))
+    return [x, y, right - x, bottom - y]
+
+
+def _describe_inset(box):
+    """Position, shape and size as the controls know them; None if set by hand
+    to something they do not offer."""
+    x, y, w, h = box
+    across = round(100 * x / (PANEL_W - w)) if w < PANEL_W else 0
+    down = round(100 * y / (PANEL_H - h)) if h < PANEL_H else 0
+    out = {"inset": down * SPOT + across, "inset_shape": None, "inset_size": None}
+    for a, b in SHAPES:
+        if abs(w * b / (h * a) - 1) < 0.03:
+            out["inset_shape"] = a * 100 + b
+            out["inset_size"] = next((v for v in WIDTHS if abs(
+                _inset_size(a * 100 + b, v)[0] - w) < 16), None)
+    return out
+
+
+def _place_inset(box, size, spot):
+    """0x95/0x96 move the inset whole. 0x97/0x98 put its right and bottom edges
+    somewhere, which is the only way to resize it. Every step has to leave a
+    legal inset, so each axis grows after moving and shrinks before. One write
+    per call: several in one get lost."""
+    down, across = divmod(spot, SPOT)
+    goal = [(PANEL_W - size[0]) * across // 100, (PANEL_H - size[1]) * down // 100]
+    for _ in range(2):
+        for axis, move, edge in ((0, "0x95", "0x97"), (1, "0x96", "0x98")):
+            at, was, to, want = box[axis], box[axis + 2], goal[axis], size[axis]
+            steps = [(move, to)] if at != to else []
+            if want > was:
+                steps.append((edge, to + want))
+            elif want < was:
+                steps.insert(0, (edge, at + want))
+            for reg, v in steps:
+                _ddcutil(["setvcp", reg, str(v)], extra=("--noverify",))
+        box = _read_inset() or box
+        if all(abs(g - b) < 16 for g, b in zip(goal + list(size), box)):
+            return None
+    return f"the monitor left the inset at {box[2]}x{box[3]}"
+
+
 def read(indexed=True, aliases=None):
     """Current state: {key: {value, text, max}}.
 
@@ -397,6 +491,9 @@ def read(indexed=True, aliases=None):
     mode = raw["F4"]["sh"]
     derived = {"layout": "full" if mode == 0 else "pip" if mode == 1
                else f"pbp-{raw['F5']['sh']}"}
+    box = _read_inset() if mode == 1 else None
+    if box:
+        derived.update(_describe_inset(box))
 
     state = {}
     for c in CONTROLS:
@@ -416,6 +513,9 @@ def read(indexed=True, aliases=None):
         state[c["key"]] = {"value": val, "text": text_of(c, val, aliases),
                            "max": c.get("max")}
     state["_layout"] = {"value": mode, "text": LAYOUTS.get(derived["layout"], "?")}
+    state["_inset"] = {"value": box, "text": ""}
+    if box:
+        state["inset_size"]["text"] = f"{box[2]}x{box[3]}"
     return state
 
 
@@ -436,6 +536,8 @@ def text_of(c, val, aliases=None):
             # written to it, so its options carry both.
             if val in (o["val"], o.get("state")):
                 return o["txt"]
+        if c["key"] == "inset":
+            return f"{val % SPOT}% across, {val // SPOT}% down"
         return raw
     if c.get("hex"):
         return raw
@@ -447,6 +549,8 @@ def text_of(c, val, aliases=None):
 
 
 def valid_values(c):
+    if "valid" in c:
+        return c["valid"]
     if c["type"] == "enum":
         return [o["val"] for o in options_of(c)]
     if c["type"] == "action":
@@ -460,7 +564,8 @@ def _enter_pip():
     """0xA5 = 0x0100. Now and then the monitor ignores it, so look, and send it
     once more before giving up."""
     for _ in range(2):
-        _ddcutil(["setvcp", "0xA5", f"x{PIP:04x}"], extra=("--noverify",))
+        _ddcutil(["setvcp", "0xA5", f"x{PIP:04x}"], extra=("--noverify",),
+                 quiet=QUIET)
         limit = time.time() + 12
         while time.time() < limit:
             time.sleep(0.5)
@@ -492,6 +597,19 @@ def write(key, value, previous=None):
         _ddcutil(["setvcp", "0x60", f"x{word:04x}"], extra=("--noverify",))
         return None
 
+    if target == "inset":
+        st = previous or read(indexed=False)
+        if st["mode"]["value"] != "pip":
+            return "the inset can only be changed in PIP"
+        box = _read_inset()
+        if not box:
+            return "the monitor did not say where the inset is"
+        now = _describe_inset(box)
+        shape = value if enc == "shape" else now["inset_shape"]
+        width = value if enc == "size" else now["inset_size"]
+        size = box[2:] if enc == "spot" else _inset_size(shape or 1609, width or 1280)
+        return _place_inset(box, size, value if enc == "spot" else now["inset"])
+
     if target == "layout":
         if value == PIP:
             return _enter_pip()
@@ -508,7 +626,8 @@ def write(key, value, previous=None):
     text = {"byte": f"x{value:02x}", "high": f"x{value:02x}00",
             "word": f"x{value:04x}"}[enc]
     r = _ddcutil(["setvcp", target, text],
-                 extra=("--noverify",) if c.get("slow") else ())
+                 extra=("--noverify",) if c.get("slow") else (),
+                 quiet=QUIET if key == "mode" else 0)
     if r is not None and not c.get("slow"):
         # On slow controls the monitor is recomposing and cannot answer the
         # read-back, so it reports a failure that means nothing.

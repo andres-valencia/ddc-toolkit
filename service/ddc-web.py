@@ -112,7 +112,8 @@ class State:
                 item["max"] = c.get("max", 100)
             elif c["type"] == "enum":
                 item["options"] = [{"txt": o["txt"], "sub": o.get("sub"),
-                                    "val": o["val"], "state": o.get("state", o["val"])}
+                                    "val": o["val"], "state": o.get("state", o["val"]),
+                                    **({"sizes": o["sizes"]} if "sizes" in o else {})}
                                    for o in r45w.options_of(c, aliases)]
             elif c["type"] == "action":
                 item["write_value"] = c["value"]
@@ -123,6 +124,7 @@ class State:
                            for code, port in r45w.PORTS.items()],
                 "upstreams": [{"value": up, "port": port, "owner": owners.get(up)}
                               for up, port in sorted(r45w.UPSTREAMS.items(), reverse=True)],
+                "inset": vals.get("_inset", {}).get("value"),
                 "layout": vals.get("_layout", {}).get("text", "unknown"),
                 "applying": applying, "inflight": flying, "error": err}
 

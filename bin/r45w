@@ -96,6 +96,14 @@ def resolve(c, text):
         return c["value"]
     if c["key"] in ("left", "right"):
         return find_port(text)
+    if c["key"] == "inset" and "," in t:
+        try:
+            across, down = (int(n) for n in t.split(","))
+        except ValueError:
+            die("a position is two numbers, 0-100: across,down")
+        if not (0 <= across <= 100 and 0 <= down <= 100):
+            die("out of range: 0-100")
+        return down * r45w.SPOT + across
     opts = r45w.options_of(c)
     hits = [o for o in opts
             if t in o["txt"].lower() or t in (o.get("sub") or "").lower()]
