@@ -23,6 +23,7 @@ Product code `0x67b1`, MCCS 2.2, firmware (`0xC9`) `0x0101`.
 | `0x60` | **Both windows**, 16-bit: low byte = left, high byte = right | `0F` DisplayPort · `31` USB-C · `11` HDMI-1 · `12` HDMI-2 |
 | `0xF5` | **Layout** | `0x0000` full screen · `0x0101` PBP 50/50 · `0x0401` PBP 2/3+1/3 |
 | `0xF2` | `0x01` swaps the windows (toggles) · `0x00` turns PBP off | |
+| `0xA5` | **Window mode, and the only way into PIP** | `0x0100` PIP · `0x0200` PBP · `0x0000` full screen |
 | `0xD6` | Power | `0x01` on · `0x04` standby · `0x05` full off |
 | `0xF9` | Picture mode | `0x0A` Standard · `01` FPS1 · `02` FPS2 · `03` Racing · `04` RTS · `05` Game1 · `06` Game2 |
 | `0x10` `0x12` | Brightness, contrast | 0-100 |
@@ -49,7 +50,7 @@ Product code `0x67b1`, MCCS 2.2, firmware (`0xC9`) `0x0101`.
 ## Declared but inert
 
 Accept writes without error and do nothing: `0xEA` (dynamic contrast), `0xF0`
-(Audio Source), `0xA5` (Window Select), and the `0xF8` indices for overclock
+(Audio Source), and the `0xF8` indices for overclock
 (`0x1A`), True Split (`0x15`) and DP Select (`0x0B`).
 
 `0xF4` and `0xED` also reject writes — they are status registers. Writing `0xED`
@@ -99,8 +100,26 @@ value is a **no-op**: from PBP it stays in PBP, from full screen it stays full
 screen. `0xF5` is readable and holds the current layout; `0xF4` does not
 distinguish PBP ratios, so read `0xF5` to tell 50/50 from 2/3+1/3.
 
-**There is no way to enter PIP by command.** All 15 values were tried from both
-full screen and PBP.
+`0xF5` cannot enter PIP: all 15 values were tried from both full screen and PBP.
+That is `0xA5`'s job. It does leave PIP, for any of its three layouts.
+
+## `0xA5` — PIP
+
+```
+ddcutil -d 1 --noverify setvcp 0xA5 x0100    # PIP
+```
+
+Confirmed on screen, with `0xF4` reading `0x0100`. The left window's source takes
+the whole panel and the right one's becomes the inset. It works from full screen
+and from both PBP ratios. `0x0200` goes from PIP back to PBP, `0x0000` to full
+screen. The value is in the **high byte**, which is why one-byte tests of this
+register found nothing.
+
+One entry out of eight had no effect, and the same sequence worked when repeated.
+Check `0xF4` afterwards and send it again if needed.
+
+It reads `0x0100` in PIP and `0x0000` in every other layout, PBP included, so
+take the layout from `0xF4`.
 
 ## `0xF2` — swapping the windows
 
@@ -203,9 +222,20 @@ software can tell.
 - **The EDID change can leave the host in a fallback video mode.** After several
   command-driven layout changes, GNOME dropped from 2560x1440 to 1920x1080
   without warning. The monitor is fine; the host is what gets confused.
+- **Entering PIP from PBP leaves GNOME at half width, stretched.** In PIP the
+  monitor does offer 5120x1440, and both the driver and GNOME list it, but GNOME
+  (50.1, Wayland) stays at the 2560x1440 it used in PBP, and still does after
+  going on to full screen. From PBP straight to full screen it recovers by
+  itself. To fix it by hand, with your own connector name:
+  `gdctl set --logical-monitor --primary --monitor DP-4 --mode 5120x1440@59.980`.
 
 ## Operational consequences
 
+- **Changing a source by command blacks out the whole screen for 1-2 s.** The
+  joystick blacks out only the half that changes, so the firmware can do it, but
+  no command found does. Watched in PBP 50/50 with one-byte and two-byte writes
+  to `0x60`, changing only the left, only the right, and with `0xA5` = `0x0200`
+  written first. Artery changes a source with the same plain `0x60` write.
 - **Going full screen on an input bound to the KVM takes the keyboard and mouse
   with it.** In full screen the peripherals follow the video input. This happens
   identically with the KVM binding setting enabled or disabled — that setting
@@ -294,6 +324,7 @@ Windows.
 | `0xED` is the KVM control | It is the KVM's status register |
 | `0xF4` encodes the layout, so writing it changes the layout | `0xF4` is read only; `0xF5` is the writable side |
 | Peripheral and audio routing is not exposed at all | The KVM is, via `0xF8`/`0xF7`. Only audio is not |
+| PIP can only be entered with the joystick, and `0xA5` is inert | `0xA5` = `0x0100` enters PIP. It had only been tried with other values |
 | Sharpness and gamma are declared but ignored | Both work — the tests used an out-of-range value and the wrong byte |
 
 ### Methodological traps, each of which produced a false conclusion

@@ -11,7 +11,7 @@ Runs on **Linux with `ddcutil`**, including over the DisplayPort of an NVIDIA
 card with the proprietary driver — the combination most often reported as
 broken.
 
-<img src="docs/ui-mobile.png" width="300" align="right" alt="The panel on a phone: the screen drawn to scale with a machine on each half, the four proportions below it, and the machines below those.">
+<img src="docs/ui-mobile.png" width="300" align="right" alt="The panel on a phone: the screen drawn to scale with a machine on each half, the five layouts below it, and the machines below those.">
 
 The monitor worked out so far is the **Lenovo Legion R45w-30**. Getting there
 meant mapping the manufacturer's undocumented registers — window layout, the
@@ -35,8 +35,9 @@ Two tabs.
 machine onto a half, or tap the machine and then the half. Drag the seam to
 change the proportion; out to the edge goes full screen, and into the left third
 gives the right machine the wide side (the monitor only widens the left, so the
-panel swaps them for you). Tap the seam to swap. Nothing is sent until you let
-go, so one gesture is one command.
+panel swaps them for you). Tap the seam to swap. PIP has its own button: the left
+machine fills the screen and the right one becomes the inset. Nothing is sent
+until you let go, so one gesture is one command.
 
 **Settings** holds picture, sound and the monitor itself. Brightness, volume and
 every other level is a tile you drag anywhere on; the value is written once,
@@ -252,7 +253,7 @@ so the next person can skip them.
 
 | Works by command | Does not |
 |---|---|
-| Layout: full screen · PBP 50/50 · PBP 2/3+1/3 | Entering **PIP** |
+| Layout: full screen · PBP 50/50 · PBP 2/3+1/3 · PIP | Moving or resizing the PIP inset |
 | Source of **both windows**, in a single write | Choosing whether audio follows the left or right window |
 | Swapping windows — **audio follows them** | Dynamic contrast |
 | KVM: switch, enable/disable, and read its state | Overclock and True Split (readable, not writable) |

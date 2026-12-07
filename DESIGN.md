@@ -144,7 +144,7 @@ drag it.
 - **Screen.** Two panes at the live proportion. Each shows the machine's name and
   its port in mono. The seam carries a round knob with the swap arrows. In full
   screen the seam becomes a grip on the right edge to pull the split back out.
-- **Proportions.** Right wide, Even, Left wide, Full, each drawn to scale. The
+- **Proportions.** Right wide, Even, Left wide, Full and PIP, each drawn. The
   monitor can only widen the left, so *Right wide* swaps first. It says so while
   you drag ("· swaps").
 - **Machines.** One chip per input. A two-cell glyph shows where it is; a
@@ -217,6 +217,7 @@ folding animation and the view transitions; every change then happens at once.
 - **Installing as an app.** The manifest asks for a standalone window, but
   browsers grant a full install only over HTTPS. Over plain HTTP it is a
   home-screen shortcut.
-- **PIP** is drawn when the monitor is in it, but cannot be entered from the
-  panel: the monitor only accepts that from its joystick.
+- **PIP's inset is not to scale.** The real one is a quarter of the width and
+  height; drawn that small it could not be read or tapped. Its place, top right,
+  is fixed too: moving it with the joystick does not move the drawing.
 - **Fonts** cover Latin and Latin-1. Other scripts fall back to the system face.

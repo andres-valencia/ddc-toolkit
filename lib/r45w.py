@@ -150,17 +150,22 @@ def _input_options(aliases=None):
 #
 # read:   "<VCP>:<field>"  field = sl | sh | val   ·  "kvm:<index>"  ·  None
 # write:  "<VCP>:<enc>"    enc   = byte | high | word ·  "kvm:<index>" · None
+#         "window:<field>" one half of 0x60  ·  "layout:word" 0xF5, or 0xA5 for PIP
 # slow:   the write recomposes the picture; wait for the state to settle
 #
+PIP = 0x0100     # written to 0xA5, not to 0xF5
+
 CONTROLS = [
     # --- layout ---
     {"key": "mode", "name": "Layout", "group": "layout",
-     "type": "enum", "read": "derived:layout", "write": "0xF5:word", "slow": True,
-     "help": "Screen layout. PIP can only be enabled from the monitor joystick.",
+     "type": "enum", "read": "derived:layout", "write": "layout:word", "slow": True,
+     "help": "Screen layout, in 0xF5. PIP is the exception: it is entered through "
+             "0xA5. The left window fills the panel and the right one is the inset.",
      "options": [
          {"txt": "Full screen", "sub": "single source", "val": 0x0000, "state": "full"},
          {"txt": "PBP 50/50", "sub": "equal halves", "val": 0x0101, "state": "pbp-1"},
          {"txt": "PBP 2/3 + 1/3", "sub": "wider left", "val": 0x0401, "state": "pbp-4"},
+         {"txt": "PIP", "sub": "small inset", "val": PIP, "state": "pip"},
      ]},
     {"key": "left", "name": "Left window", "group": "layout",
      "type": "enum", "read": "0x60:sl", "write": "window:sl", "slow": True,
@@ -319,7 +324,7 @@ BULK = sorted({c["read"].split(":")[0] for c in CONTROLS
                if c["read"] and not c["read"].startswith(("kvm:", "derived:"))}
               | {"0xF4", "0xF5", "0x60"})
 
-LAYOUTS = {"full": "full screen", "pip": "PIP (joystick only)",
+LAYOUTS = {"full": "full screen", "pip": "PIP",
            "pbp-1": "PBP 50/50", "pbp-4": "PBP 2/3 + 1/3"}
 
 _RAW = re.compile(r"opcode=0x(\w+).*?sh=0x(\w+), sl=0x(\w+), max_val=(\d+)")
@@ -451,6 +456,21 @@ def valid_values(c):
     return []
 
 
+def _enter_pip():
+    """0xA5 = 0x0100. Now and then the monitor ignores it, so look, and send it
+    once more before giving up."""
+    for _ in range(2):
+        _ddcutil(["setvcp", "0xA5", f"x{PIP:04x}"], extra=("--noverify",))
+        limit = time.time() + 12
+        while time.time() < limit:
+            time.sleep(0.5)
+            r = _ddcutil(["-v", "getvcp", "0xF4"])
+            d = _parse(r.stdout).get("F4") if r else None
+            if d and d["sh"] == 1:
+                return None
+    return "the monitor did not enter PIP"
+
+
 def write(key, value, previous=None):
     """Apply a control. `value` is an int. Returns None, or an error message."""
     c = BY_KEY.get(key)
@@ -471,6 +491,11 @@ def write(key, value, previous=None):
         word = (other << 8 | value) if enc == "sl" else (value << 8 | other)
         _ddcutil(["setvcp", "0x60", f"x{word:04x}"], extra=("--noverify",))
         return None
+
+    if target == "layout":
+        if value == PIP:
+            return _enter_pip()
+        target = "0xF5"
 
     if target == "kvm":
         # Index then value, unverified: 0xF8 cannot be read back and an

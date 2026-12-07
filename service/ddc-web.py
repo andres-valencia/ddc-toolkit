@@ -158,9 +158,10 @@ def worker():
             try:
                 err = r45w.write(key, work[key], previous=state.values or None)
                 if err:
+                    # In this order: a good read clears the error.
+                    state.refresh()
                     with state.lock:
                         state.error = err
-                    state.refresh()
                 elif c.get("slow"):
                     # wait_until_stable ends holding a settled read; asking the
                     # monitor again for the same thing is a third round trip.

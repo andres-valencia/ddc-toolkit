@@ -215,16 +215,21 @@
     {k: "rwide", pos: 33.333, t: "Right wide", w: [1, 2], aria: "Make the right machine wide. Swaps the sides."},
     {k: "pbp-1", pos: 50,     t: "Even",       w: [1, 1], aria: "Even split"},
     {k: "pbp-4", pos: 66.667, t: "Left wide",  w: [2, 1], aria: "Make the left machine wide"},
-    {k: "full",  pos: 100,    t: "Full",       w: [1, 0], aria: "Full screen"}
+    {k: "full",  pos: 100,    t: "Full",       w: [1, 0], aria: "Full screen"},
+    /* not on the seam: only its button gets there */
+    {k: "pip",   pos: null,   t: "PIP",        w: null,   aria: "Picture in picture. The left machine fills the screen, the right one is the inset."}
   ];
   var scr, panes = [], seam, tag, stopBtns, chips;
   var armed = null, aim = null, pickSide = null, kpi = null;
 
   function glyph(w) {
+    if (!w) { var q = el("span", "g pip"); q.appendChild(el("i")); q.appendChild(el("i")); return q; }
     var g = el("span", "g"), a = el("i"); a.style.flex = w[0]; g.appendChild(a);
     if (w[1]) { var b = el("i"); b.style.flex = w[1]; g.appendChild(b); }
     return g;
   }
+  /* what each side is called in the current layout */
+  function spot(side) { return layout() === "pip" ? (side === "left" ? "main picture" : "inset") : side + " half"; }
   function seamPos() { var l = layout(); return l === "full" ? 100 : l === "pbp-4" ? 66.667 : 50; }
 
   function place(side, code) {
@@ -233,11 +238,11 @@
     if (cur === code) return;
     if (two() && other === code) {
       command("swap", C.swap.write_value, gPair(R(), L()));
-      say(nm(code) + " moved to the " + side + ".");
+      say(nm(code) + " moved to the " + spot(side) + ".");
       return;
     }
     command(side, code, gSource(side, code));
-    say(nm(code) + (two() ? " on the " + side + "." : " on screen."));
+    say(nm(code) + (two() ? " on the " + spot(side) + "." : " on screen."));
   }
   function commitStop(k) {
     var l = layout();
@@ -269,7 +274,7 @@
       p.onclick = function () {
         if (armed != null) { var c = armed; armed = null; aim = null; place(side, c); paint(); return; }
         pickSide = pickSide === side ? null : side; paint();
-        if (pickSide) say("Choose a machine for the " + (two() ? side + " half" : "screen") + ".");
+        if (pickSide) say("Choose a machine for the " + (two() ? spot(side) : "screen") + ".");
       };
       scr.appendChild(p);
       return p;
@@ -354,11 +359,12 @@
     seam.addEventListener("click", function () {
       if (eatSeam) { eatSeam = false; return; }
       if (kpi != null) return;
-      if (two() && L() !== R()) { command("swap", C.swap.write_value, gPair(R(), L())); say("Sides swapped."); }
+      if (two() && L() !== R()) { command("swap", C.swap.write_value, gPair(R(), L())); say(layout() === "pip" ? "Main picture and inset swapped." : "Sides swapped."); }
     });
     seam.addEventListener("keydown", function (e) {
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
+        if (layout() === "pip") return;
         var keys = STOPS.map(function (s) { return s.k; });
         var i = kpi != null ? kpi : Math.max(0, keys.indexOf(layout()));
         i = Math.max(two() ? 0 : 1, Math.min(3, i + (e.key === "ArrowRight" ? 1 : -1)));
@@ -398,14 +404,14 @@
       if (pickSide != null) { var s = pickSide; pickSide = null; place(s, code); paint(); return; }
       if (armed === code) { armed = null; aim = null; paint(); return; }
       armed = code; aim = null; paint();
-      say(nm(code) + ". Tap a half, or use the arrow keys and Enter. Escape cancels.");
+      say(nm(code) + ". Tap where to show it, or use the arrow keys and Enter. Escape cancels.");
     });
     b.addEventListener("keydown", function (e) {
       if (armed !== code) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
         aim = !two() ? "left" : e.key === "ArrowLeft" ? "left" : "right";
-        paint(); say(two() ? (aim === "left" ? "Left half" : "Right half") : "Screen");
+        paint(); say(two() ? spot(aim) : "Screen");
       } else if ((e.key === "Enter" || e.key === " ") && aim) {
         e.preventDefault(); var a = aim; armed = null; aim = null; place(a, code); paint();
       } else if (e.key === "Escape") { armed = null; aim = null; paint(); }
@@ -421,8 +427,8 @@
     hover = null;
     panes.forEach(function (p, i) {
       if (p.hidden) return;
-      var q = p.getBoundingClientRect();
-      if (x >= q.left && x <= q.right && y >= q.top - 24 && y <= q.bottom + 24) hover = i ? "right" : "left";
+      var q = p.getBoundingClientRect(), slack = i && layout() === "pip" ? 0 : 24;
+      if (x >= q.left && x <= q.right && y >= q.top - slack && y <= q.bottom + slack) hover = i ? "right" : "left";
     });
     panes.forEach(function (p, i) { p.classList.toggle("aim", hover === (i ? "right" : "left")); });
   }
@@ -455,8 +461,8 @@
       p.classList.toggle("picking", pickSide === side);
       p.setAttribute("aria-label", label + ": " + nm(c) + (hint ? ". " + hint : ""));
     });
-    seam.hidden = pip;
-    seam.setAttribute("aria-label", full ? "Split the screen. Drag left, or use the arrow keys."
+    seam.hidden = pip && L() === R();
+    seam.setAttribute("aria-label", pip ? "Swap the main picture and the inset." : full ? "Split the screen. Drag left, or use the arrow keys."
       : L() === R() ? "Both halves show " + nm(L()) + ". Drag or use the arrow keys to resize."
       : "Swap sides. Drag, or use the arrow keys, to change the proportion.");
     stopBtns.forEach(function (b, i) {
@@ -469,6 +475,7 @@
       var code = +b.dataset.code;
       var where = L() === code ? (full ? "full" : "left") : (!full && R() === code ? "right" : null);
       var cells = b.querySelectorAll(".loc i");
+      cells[0].parentNode.classList.toggle("pip", pip);
       cells[0].className = (where === "left" || where === "full") ? "on" : "";
       cells[1].className = (where === "right" || where === "full") ? "on" : "";
       b.querySelector(".n").textContent = nm(code);
@@ -476,8 +483,8 @@
       b.classList.toggle("haskb", kb === code);
       b.classList.toggle("target", pickSide != null);
       b.setAttribute("aria-pressed", String(armed === code));
-      b.setAttribute("aria-label", nm(code) + ", " + (where === "full" ? "full screen" : where ? "on the " + where : "off screen")
-        + (kb === code ? ", has the keyboard" : "") + ". Drag onto a half, or select it and then choose a half.");
+      b.setAttribute("aria-label", nm(code) + ", " + (where === "full" ? "full screen" : where ? "on the " + spot(where) : "off screen")
+        + (kb === code ? ", has the keyboard" : "") + ". Drag it onto the screen, or select it and then choose where.");
     });
   }
 
