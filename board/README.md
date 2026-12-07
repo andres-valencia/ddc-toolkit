@@ -104,9 +104,10 @@ reaching the panel over a tailnet, which the board cannot join.
 **One of the monitor's own USB ports** saves the charger. Those ports belong to
 the KVM, so switching the peripherals cuts their power for a moment and the board
 restarts: the switch still goes through, and the panel comes back in a few
-seconds. Whether they stay powered with the monitor off, or with the computer
-they belong to off, was not tested. If they do not, the board goes off with them
-and the monitor has to be turned on with its button.
+seconds. They do not need a computer: with both of the KVM's machines off, the
+board kept working. Not tested: the monitor off.
+If the ports lose power then, the board goes off with them and the monitor has to
+be turned on with its button.
 
 ## Security
 
