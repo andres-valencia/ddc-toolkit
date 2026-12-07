@@ -29,6 +29,8 @@ Two ways in, one core:
 
 ## The web interface
 
+<img src="docs/ui-pip.png" width="260" align="right" alt="The Screen tab in PIP: one machine fills the drawing, another is the inset at the bottom right, with six buttons for where it sits.">
+
 Two tabs.
 
 **Screen** is the monitor drawn to scale, and the drawing is the control. Drag a
@@ -37,7 +39,12 @@ change the proportion; out to the edge goes full screen, and into the left third
 gives the right machine the wide side (the monitor only widens the left, so the
 panel swaps them for you). Tap the seam to swap. PIP has its own button: the left
 machine fills the screen and the right one becomes the inset, which you drag
-anywhere; its shape and size are in Settings. Nothing is sent until you let go, so one gesture is one command.
+anywhere; its shape and size are in Settings. Nothing is sent until you let go,
+so one gesture is one command.
+
+<br clear="right">
+
+<img src="docs/ui-settings.png" width="260" align="right" alt="The Settings tab on a phone: brightness and volume as tall level tiles, contrast as a wide one, then picture mode and sharpness.">
 
 **Settings** holds picture, sound and the monitor itself. Brightness, volume and
 every other level is a tile you drag anywhere on; the value is written once,
@@ -46,7 +53,7 @@ when you let go. Colour, advanced settings and the monitor's details fold away.
 Every gesture also works by tapping alone and from the keyboard. On a wide
 screen both tabs sit side by side. Dark by default, light on a switch.
 
-<img src="docs/ui-settings.png" width="260" align="right" alt="The Settings tab on a phone: brightness and volume as tall level tiles, contrast as a wide one, then picture mode and sharpness.">
+<br clear="right">
 
 | | |
 |---|---|
@@ -54,8 +61,6 @@ screen both tabs sit side by side. Dark by default, light on a switch.
 
 The design rules, so that the next change keeps it consistent, are in
 [`DESIGN.md`](DESIGN.md).
-
-<br clear="right">
 
 ---
 
@@ -110,6 +115,9 @@ bin/r45w                        # current state
 bin/r45w list                   # every control and the values it accepts
 bin/r45w set left usb-c         # by port name, alias, number or hex
 bin/r45w set brightness 80
+bin/r45w set mode pip           # or full, "pbp 50", "2/3"
+bin/r45w set inset "top center" # where the PIP inset sits, or 30,80 (percent)
+bin/r45w set inset_shape 16:9   # its size is inset_size
 bin/r45w swap                   # swap the two windows (audio follows)
 bin/r45w kvm                    # move the peripherals to the other machine
 bin/r45w help gamma             # what it does, how it is encoded, its caveats
@@ -372,8 +380,10 @@ Read this before touching the monitor:
    writing "does not work", ask whether your setup **could have shown** the
    effect at all.
 3. **A layout change takes up to ~10 s** and the monitor stops answering DDC
-   while it recomposes. Never wait a fixed time: wait until two consecutive
-   reads agree (`r45w.wait_until_stable()`).
+   while it recomposes. Keep the bus silent for the first 4 s, because the video
+   driver is re-reading the EDID and polling makes it fail (`r45w.write()` does
+   this). After that, do not wait a fixed time: wait until two consecutive reads
+   agree (`r45w.wait_until_stable()`).
 4. **Some state cannot be read.** The OSD's `PIP/PBP → Audio source` setting is
    neither readable nor writable over DDC — not even Lenovo's own tool can touch
    it. Do not assert anything about it.

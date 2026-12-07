@@ -122,7 +122,7 @@ A single column on a phone. Above 40rem of the panel's own width (a container
 query, not a viewport one) the tabs disappear and Screen and Settings become two
 columns, Screen the wider.
 
-Screen, top to bottom: the drawing, the four proportions, the machines. Nothing
+Screen, top to bottom: the drawing, the five layouts, the machines. Nothing
 else. Settings opens with the level tiles people reach for most (brightness and
 volume tall and side by side, contrast wide), then cards per group. Colour,
 Advanced and About this monitor are folded.

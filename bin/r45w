@@ -14,6 +14,7 @@ Values can be given by name, by number, or in hex:
     r45w set left usb-c             r45w set left 0x31
     r45w set brightness 80          r45w set mode "pbp 50"
     r45w set gamma 2.2              r45w swap
+    r45w set mode pip               r45w set inset "top center"
 
 Shortcuts:  r45w swap  ·  r45w kvm  (switch the KVM peripherals)
 
