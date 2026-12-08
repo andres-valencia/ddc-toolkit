@@ -38,7 +38,7 @@ WITHOUT A COMPUTER
     With the wifi board in board/ wired to the monitor, send everything through
     it. Two devices talking to the monitor at once garble each other's answers.
 
-    r45w board 192.168.1.50         use the board at that address
+    r45w board r45w.local           use the board; an address works too
     r45w board --clear              back to this computer's video cable
 
 Environment: DDC_DISPLAY (default 1), DDC_LOCK, R45W_CONFIG, R45W_BOARD.

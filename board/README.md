@@ -62,15 +62,19 @@ Then, from a phone, join the `r45w` network the board opens. Its password is
 Choose a 2.4 GHz wifi there. If the page does not open by itself, it is at
 `http://192.168.4.1`. The board keeps the wifi password; it is never in the code.
 
-The panel is then at the address your router gave the board, and at
-`http://r45w.local` on networks that pass mDNS. Reserve that address in the
-router so it does not change.
+The panel is then at `http://r45w.local`. That name depends on messages many
+routers stop delivering to a device a few minutes after it joins, so the board
+asks for them again every minute. If the name still fails on your network, use
+the address your router gave the board, and reserve it there so it stays.
 
 Later updates go over wifi:
 
 ```bash
 pio run -e wifi -t upload --upload-port <address>
 ```
+
+Use the numeric address there if the computer cannot resolve `r45w.local`. The
+`r45w` command does not need it: it looks the board up in its own way.
 
 `generate.py` runs before every build and turns the control table in
 `lib/r45w.py`, the interface in `service/web/` and your input names into data for
@@ -88,7 +92,7 @@ So point the computer at the board, and the `r45w` command and the web service g
 through it instead of the video cable:
 
 ```bash
-r45w board 192.168.1.50      # r45w board --clear goes back to the cable
+r45w board r45w.local        # or its address; --clear goes back to the cable
 ```
 
 There is no fallback: if the board is off, `r45w` says so. `tools/ddc-snap` and

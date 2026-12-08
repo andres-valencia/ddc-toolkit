@@ -14,6 +14,8 @@
 #include <ESP8266mDNS.h>
 #include <WiFiManager.h>
 #include <Wire.h>
+#include <lwip/igmp.h>
+#include <lwip/netif.h>
 
 const int NONE = -1;
 
@@ -52,12 +54,24 @@ bool clientSeen = false, readEver = false, wantFresh = false;
 
 ESP8266WebServer server(80);
 
+// Many routers forget after a few minutes that the board wants the messages
+// r45w.local depends on, and never ask again. So keep telling them.
+void stayFindable() {
+  static unsigned long at = 0;
+  if (millis() - at < 60000) return;
+  at = millis();
+  for (netif *n = netif_list; n; n = n->next)
+    if (netif_is_up(n) && n->flags & NETIF_FLAG_IGMP) igmp_report_groups(n);
+  MDNS.announce();
+}
+
 void rest(unsigned long ms) {
   const unsigned long start = millis();
   do {
     server.handleClient();
     if (applying == NONE) ArduinoOTA.handle();          // never cut a change in half
     else MDNS.update();
+    stayFindable();
     delay(1);
   } while (millis() - start < ms);
 }

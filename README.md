@@ -192,7 +192,7 @@ running, send the computer's commands through it too, because two devices
 talking to the monitor at once garble each other's answers:
 
 ```bash
-r45w board 192.168.1.50         # the board's address; --clear to undo
+r45w board r45w.local           # or its address; --clear to undo
 ```
 
 ---

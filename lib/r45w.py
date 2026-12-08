@@ -34,6 +34,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import subprocess
 import time
 import urllib.error
@@ -417,13 +418,46 @@ def save_board(address):
     _write_config(data)
 
 
+_found = {}          # name -> address, for as long as it answers
+
+
+def _locate(name):
+    """The address behind a .local name, asking for the answer to come straight
+    back. The system's resolver waits for one sent to the whole network, which
+    plenty of routers stop delivering after a few minutes."""
+    if not name.endswith(".local"):
+        return name
+    if name not in _found:
+        query = (b"\0\0\0\0\0\1\0\0\0\0\0\0"
+                 + b"".join(bytes([len(p)]) + p.encode() for p in name.split("."))
+                 + b"\0\0\1\x80\1")
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(1)
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+            for _ in range(2):
+                s.sendto(query, ("224.0.0.251", 5353))
+                try:
+                    reply = s.recv(1500)
+                except socket.timeout:
+                    continue
+                # an A record: type, class, 4 bytes of TTL, length 4, address
+                m = re.search(rb"\x00\x01[\x00\x80]\x01.{4}\x00\x04(.{4})", reply, re.S)
+                if m:
+                    _found[name] = socket.inet_ntoa(m.group(1))
+                    break
+            else:
+                raise OSError("not found on this network")
+    return _found[name]
+
+
 def _ask_board(path, method="GET"):
     for last in (False, False, True):
         try:
-            req = urllib.request.Request(f"http://{board()}{path}", method=method)
+            req = urllib.request.Request(f"http://{_locate(board())}{path}", method=method)
             with urllib.request.urlopen(req, timeout=5) as r:
                 return json.load(r)
         except (OSError, ValueError, http.client.HTTPException) as e:
+            _found.clear()           # it may have a new address
             if last or isinstance(e, urllib.error.HTTPError):
                 raise MonitorError(f"the board at {board()} is not answering ({e})")
             time.sleep(0.5)
