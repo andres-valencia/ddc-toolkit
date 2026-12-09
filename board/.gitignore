@@ -1,3 +1,4 @@
 .pio/
 passwords.json
 src/generated.h
+network.json

@@ -7,6 +7,13 @@ names given with `r45w alias` are included as they are at build time.
 
 passwords.json is created on the first build and never committed: "setup" is for
 the network the board opens to be told the wifi, "update" for flashing over wifi.
+
+network.json is optional and never committed either. With "address" and
+"gateway" the board takes a fixed address instead of asking the router for one;
+"mask" is 255.255.255.0 unless given. "names" lists other names that point at
+the board, such as a dynamic DNS one; the panel answers only to those, its
+address and r45w.local:
+    {"address": "192.168.1.240", "gateway": "192.168.1.1", "names": ["..."]}
 """
 
 import gzip
@@ -46,6 +53,22 @@ def passwords():
             json.dump({"setup": secrets.token_hex(4), "update": secrets.token_urlsafe(12)}, fh)
     with open(path) as fh:
         return json.load(fh)
+
+
+def network():
+    path = os.path.join(HERE, "network.json")
+    net = {}
+    if os.path.exists(path):
+        with open(path) as fh:
+            net = json.load(fh)
+    names = [n.lower().rstrip(".") for n in net.get("names", [])]
+    out = ["const char *const NAMES[] = {%s};" % ", ".join(map(c_str, names) or ["nullptr"]),
+           f"const int NAME_COUNT = {len(names)};"]
+    if "address" in net:
+        ip = lambda key, default=None: ", ".join(net.get(key, default).split("."))
+        out += [f"#define FIXED_ADDRESS {ip('address')}", f"#define FIXED_GATEWAY {ip('gateway')}",
+                f"#define FIXED_MASK {ip('mask', '255.255.255.0')}"]
+    return out
 
 
 def c_str(s):
@@ -94,6 +117,7 @@ def generate():
     out = ["// Written by generate.py. Do not edit.", "#pragma once",
            f"#define SETUP_PASSWORD {c_str(pw['setup'])}",
            f"#define UPDATE_PASSWORD {c_str(pw['update'])}",
+           *network(),
            f"const int PIP = {r45w.PIP}, PANEL_W = {r45w.PANEL_W}, PANEL_H = {r45w.PANEL_H};",
            f"const int SPOT = {r45w.SPOT}, QUIET = {r45w.QUIET * 1000};",
            "const int SHAPES[][2] = {%s};" % ", ".join("{%d, %d}" % s for s in r45w.SHAPES),

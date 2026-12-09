@@ -62,19 +62,38 @@ Then, from a phone, join the `r45w` network the board opens. Its password is
 Choose a 2.4 GHz wifi there. If the page does not open by itself, it is at
 `http://192.168.4.1`. The board keeps the wifi password; it is never in the code.
 
-The panel is then at `http://r45w.local`. That name depends on messages many
-routers stop delivering to a device a few minutes after it joins, so the board
-asks for them again every minute. If the name still fails on your network, use
-the address your router gave the board, and reserve it there so it stays.
+The panel is then at `http://r45w.local`, but that name depends on group
+messages that many routers do not deliver reliably. The board asks for them
+again every minute, and it still failed here. A fixed address does not fail, and
+needs nothing from the router. Write it in `board/network.json`, which git
+ignores, and flash again:
+
+```json
+{"address": "192.168.1.240", "gateway": "192.168.1.1"}
+```
+
+Pick an address the router does not hand out: the end of the range is usually
+free. Without that file the board asks the router for an address, as before. If
+you move it to another network with a fixed address set, it joins the wifi but
+cannot be reached: flash it over USB without the file.
+
+For a name that works everywhere, point a free dynamic DNS name, such as one from
+DuckDNS, at that fixed address once. The board needs no account or key, because
+the address never changes, but it must know the name: add it to the same file and
+flash again.
+
+```json
+{"address": "192.168.1.240", "gateway": "192.168.1.1", "names": ["<name>.duckdns.org"]}
+```
+
+Opening the panel by name then needs internet; the address still works without
+it.
 
 Later updates go over wifi:
 
 ```bash
 pio run -e wifi -t upload --upload-port <address>
 ```
-
-Use the numeric address there if the computer cannot resolve `r45w.local`. The
-`r45w` command does not need it: it looks the board up in its own way.
 
 `generate.py` runs before every build and turns the control table in
 `lib/r45w.py`, the interface in `service/web/` and your input names into data for
@@ -92,7 +111,7 @@ So point the computer at the board, and the `r45w` command and the web service g
 through it instead of the video cable:
 
 ```bash
-r45w board r45w.local        # or its address; --clear goes back to the cable
+r45w board 192.168.1.240     # its address or name; --clear goes back to the cable
 ```
 
 There is no fallback: if the board is off, `r45w` says so. `tools/ddc-snap` and
@@ -118,3 +137,7 @@ be turned on with its button.
 Like the web service, the panel has no login: anyone on your wifi can use it. It
 refuses changes sent by other web pages open in your browser, and flashing over
 wifi needs the `update` password in `passwords.json`.
+
+It also answers only to its address, `r45w.local` and the names in
+`network.json`. Otherwise a web page could point a name of its own at the board
+and pass as the panel's own page (DNS rebinding).

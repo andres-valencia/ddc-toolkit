@@ -409,9 +409,30 @@ String textOf(int i) {
   return s;
 }
 
+// The name the request was sent to. Any site can point a name of its own at
+// this address and then pass the Origin check in queueChange (DNS rebinding),
+// so only the board's own names get an answer.
+bool knownName() {
+  String host = server.hostHeader();
+  host.toLowerCase();
+  if (host.endsWith(":80")) host.remove(host.length() - 3);
+  if (host == WiFi.localIP().toString() || host == String(NAME) + ".local") return true;
+  for (int i = 0; i < NAME_COUNT; i++) if (host == NAMES[i]) return true;
+  return false;
+}
+
+void reply(int code, const String &json);
+
+bool refused() {
+  if (knownName()) return false;
+  reply(403, "{\"error\":\"unknown name: add it to board/network.json\"}");
+  return true;
+}
+
 // With ?fresh=1 the monitor is read right away instead of at the next poll;
 // "age" tells when that has happened.
 void sendState() {
+  if (refused()) return;
   clientAt = millis();
   if (server.hasArg("fresh")) wantFresh = true;
   clientSeen = true;
@@ -477,6 +498,7 @@ void queueChange(const String &path) {
 }
 
 void route() {
+  if (refused()) return;
   const String path = server.uri();
   if (server.method() == HTTP_POST && path.startsWith("/api/control/"))
     return queueChange(path.substring(13));
@@ -496,7 +518,8 @@ void route() {
 
 // Joins the saved wifi. Without one it opens its own network, named r45w,
 // where a phone can choose the wifi; the router may just be booting, so it
-// tries again after five minutes unless someone is connected.
+// tries again after five minutes unless someone is connected. With
+// network.json it takes that fixed address instead of asking the router.
 // On its own so the portal's large object leaves the small stack afterwards.
 __attribute__((noinline)) void joinWifi() {
   WiFi.mode(WIFI_STA);
@@ -504,6 +527,10 @@ __attribute__((noinline)) void joinWifi() {
   WiFiManager wm;
   wm.setDebugOutput(false);                             // it would print the wifi password
   wm.setHostname(NAME);
+#ifdef FIXED_ADDRESS
+  wm.setSTAStaticIPConfig(IPAddress(FIXED_ADDRESS), IPAddress(FIXED_GATEWAY),
+                          IPAddress(FIXED_MASK), IPAddress(FIXED_GATEWAY));
+#endif
   wm.setConnectTimeout(30);
   wm.setConfigPortalTimeout(300);
   wm.setAPClientCheck(true);
