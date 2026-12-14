@@ -33,7 +33,7 @@
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:400 .9375rem/1.45 var(--f-ui);font-size-adjust:from-font;-webkit-text-size-adjust:100%}
 .app{
-  container:app / inline-size;max-width:72rem;margin:0 auto;min-height:100dvh;
+  container:app / inline-size;max-width:160rem;margin:0 auto;min-height:100dvh;
   padding:max(.75rem, env(safe-area-inset-top)) max(.875rem, env(safe-area-inset-right))
           max(1.5rem, env(safe-area-inset-bottom)) max(.875rem, env(safe-area-inset-left));
   display:grid;gap:.75rem;align-content:start;
@@ -62,7 +62,7 @@ body{background:var(--bg);color:var(--ink);font:400 .9375rem/1.45 var(--f-ui);fo
 .tab{min-height:2.75rem;border:1px solid transparent;border-radius:.5625rem;background:none;color:var(--dim);font-weight:600;font-size:.875rem}
 .tab[aria-selected="true"]{background:var(--sf2);border-color:var(--ln2);color:var(--ink)}
 .panels{display:grid;gap:.875rem}
-.panel{display:grid;gap:.75rem;align-content:start;min-width:0}
+.panel,.sec{display:grid;gap:.75rem;align-content:start;min-width:0}
 .sec-h{margin:.25rem .125rem -.125rem;font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)}
 
 /* ---- Screen: the drawing is the control -------------------------------- */
@@ -217,6 +217,19 @@ details:not([open])::details-content{block-size:0}
   .panels>[role="tabpanel"][hidden]{display:grid!important}
   .pane .who{font-size:1.375rem}
   .pane .port{font-size:.8125rem}
+}
+
+/* wider still: the drawing runs across the top like the monitor itself, its
+   controls beside it, and Settings fills three columns underneath */
+@container app (inline-size > 64rem){
+  .panels{grid-template-columns:1fr;gap:1.5rem}
+  #p-screen{grid-template-columns:minmax(0,2.2fr) minmax(19rem,1fr);column-gap:1.125rem}
+  #p-screen>.screen{grid-row:1 / span 3;align-self:start}
+  .panels>#p-settings{grid-template-columns:1fr 2fr;column-gap:1.125rem;align-items:start}
+  #p-settings>.sec:last-child{display:block;columns:2;column-gap:1.125rem}
+  #p-settings>.sec:last-child>*{break-inside:avoid;margin-bottom:.75rem}
+  #p-settings>.sec:last-child>.sec-h{column-span:all;margin-bottom:.625rem}
+  .level.tall{min-height:9.5rem}
 }
 
 /* the swap and layout changes travel: what the monitor did, shown as motion */

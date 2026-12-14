@@ -120,7 +120,11 @@ Sizes are in rem, and the page opts into the phone's own text size with
 
 A single column on a phone. Above 40rem of the panel's own width (a container
 query, not a viewport one) the tabs disappear and Screen and Settings become two
-columns, Screen the wider.
+columns, Screen the wider. Above 64rem, a computer screen, the drawing runs
+across the top like the monitor itself, with the layouts and machines beside it,
+and Settings fills three columns underneath: *Picture & sound* in the first,
+*Monitor* flowing through the other two. At 1600x1000 it all fits without
+scrolling. The panel stops widening at 160rem, the width of one PBP half.
 
 Screen, top to bottom: the drawing, the five layouts, the machines. Nothing
 else. Settings opens with the level tiles people reach for most (brightness and
@@ -190,8 +194,8 @@ drag it.
 ## Responsive Behavior
 
 Phone first, at 375px and up, with the safe-area insets respected on every
-edge. The two-column layout is driven by the panel's own width, so it also
-applies when the panel sits in a narrow window on a large screen, or the
+edge. The two- and three-column layouts are driven by the panel's own width, so
+they also apply when the panel sits in a narrow window on a large screen, or the
 reverse.
 
 `prefers-reduced-motion` turns off the split animation, the level easing, the

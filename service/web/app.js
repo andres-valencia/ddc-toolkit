@@ -702,8 +702,10 @@
       var known = sections.some(function (s) { return s.groups.indexOf(g[0]) >= 0; });
       if (!known) { sections[sections.length - 1].groups.push(g[0]); FOLDED[g[0]] = 1; }
     });
+    var wraps = [];
     sections.forEach(function (sec, si) {
-      P.appendChild(el("h2", "sec-h", sec.t));
+      var W = el("div", "sec"); wraps.push(W); P.appendChild(W);     /* a column of its own when wide */
+      W.appendChild(el("h2", "sec-h", sec.t));
       var inSection = S.controls.filter(function (c) { return sec.groups.indexOf(c.group) >= 0; });
       var head = si === 0 ? inSection.filter(function (c) { return HEADLINE[c.key] && c.type === "range" && c.writable; }) : [];
       if (head.length) {
@@ -712,7 +714,7 @@
           var c = head.filter(function (x) { return x.key === k; })[0];
           if (c) lv.appendChild(level(c, HEADLINE[k]));
         });
-        P.appendChild(lv);
+        W.appendChild(lv);
       }
       sec.groups.forEach(function (gk) {
         var g = groups.filter(function (x) { return x[0] === gk; })[0];
@@ -742,10 +744,10 @@
             box.querySelectorAll("button").forEach(function (b) { b.disabled = !on; });
           });
         }
-        P.appendChild(box);
+        W.appendChild(box);
       });
     });
-    if (S.board) P.appendChild(boardCard());
+    if (S.board) wraps[wraps.length - 1].appendChild(boardCard());
   }
 
   /* Only the wifi board sends this; the web service on a computer does not. */
