@@ -24,6 +24,7 @@ import argparse
 import atexit
 import json
 import os
+import signal
 import struct
 import sys
 import time
@@ -142,7 +143,7 @@ class Agent:
     def __init__(self, board=None, me=None):
         self.board, self.me = board, me
         self.links, self.devices = [], {}     # devices: (link key, index) -> Device
-        self.order, self.pressed = None, False
+        self.order, self.pressed, self.board_ok = None, False, None
         self.last_scan = self.last_look = self.last_beat = 0.0
         self.unsent = []                       # messages read while waiting for a reply
 
@@ -299,10 +300,16 @@ class Agent:
         query = f"?me={self.me}&keyboard={kb[0].channel if kb else 0}&mouse={mouse[0].channel if mouse else 0}"
         try:
             r = self.call("/api/easyswitch/beat" + query)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as e:
+            if self.board_ok is not False:       # say it once, not every second
+                log("board not answering:", e)
+            self.board_ok = False
             return
         finally:
             self.last_beat = time.time()
+        if self.board_ok is False:
+            log("board answering again")
+        self.board_ok = True
         order, want = r.get("order"), r.get("want")
         if self.order is None or order == self.order:
             self.order = order               # the first one only tells where we are
@@ -319,6 +326,8 @@ class Agent:
 
     def run(self):
         atexit.register(self.restore)
+        # Service managers stop it with SIGTERM, which skips atexit unless handled.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         log(f"agent for channel {self.me}, board {self.board}")
         while True:
             now = time.time()
