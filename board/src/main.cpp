@@ -125,6 +125,100 @@ bool anyPending() {
   return false;
 }
 
+// ------------------------------------------------------- keyboard and mouse --
+// The Logitech keyboard and mouse change machine through Easy-Switch channels
+// 1-3, and only the machine holding a device can send it elsewhere. So a small
+// agent runs on each machine (agent/r45w-agent.py): every second it says here
+// which channel each device it sees is on, and it sends its devices on when the
+// order changes. The board decides where they go: in full screen to the machine
+// shown, and on request to the other machine on screen. A machine whose agent
+// is silent is never chosen: devices sent to a machine that is off stay there
+// until someone presses their buttons.
+
+const unsigned long ALIVE = 5000, MOVE_WAIT = 4000, SETTLED = 10000;
+unsigned long beatAt[3];
+bool beaten[3] = {false, false, false};
+int want = NONE;                                        // channel, 1-3
+int seen[2] = {NONE, NONE};                             // keyboard, mouse: last channel reported
+uint32_t order = 0;                                     // changes with every order; set at start
+unsigned long orderedAt = 0;
+bool ordered = false;
+int kvmAfter = NONE;                                    // upstream port to select once they moved
+long screenSig = NONE;
+
+bool alive(int ch) { return ch >= 1 && ch <= 3 && beaten[ch - 1] && millis() - beatAt[ch - 1] < ALIVE; }
+bool moving() { return ordered && millis() - orderedAt < SETTLED; }
+
+int channelOf(int input) {
+  for (int i = 0; i < 3; i++) if (input != NONE && EASY_INPUT[i] == input) return i + 1;
+  return NONE;
+}
+
+// Where they are now: the order while they move, else where the keyboard is.
+int where() { return moving() ? want : seen[0] != NONE ? seen[0] : seen[1]; }
+
+void sendDevices(int ch) {
+  want = ch;
+  order++;
+  orderedAt = millis();
+  ordered = true;
+  // Their receiver hangs off the monitor's USB hub: the hub must go there too.
+  // Last, once they have moved, since a KVM switch may restart this board.
+  const int up = EASY_UPSTREAM[ch - 1];
+  kvmAfter = up != NONE && now.v[C_KVM_SWITCH] != up ? up : NONE;
+}
+
+// The machines on screen whose agent is running, left first.
+int onScreen(int out[2]) {
+  const int mode = now.v[C_MODE];
+  if (mode == NONE) return 0;
+  const int inputs[2] = {now.v[C_LEFT], mode == 0 ? NONE : now.v[C_RIGHT]};
+  int n = 0;
+  for (int in : inputs) {
+    const int ch = channelOf(in);
+    if (alive(ch) && (n == 0 || out[0] != ch)) out[n++] = ch;
+  }
+  return n;
+}
+
+// To the other machine on screen; with one on screen, to that one.
+int toggleDevices() {
+  int on[2];
+  const int n = onScreen(on);
+  if (!n) return NONE;
+  const int to = n == 2 && where() == on[0] ? on[1] : on[0];
+  if (to != where() || seen[0] != to || seen[1] != to) sendDevices(to);
+  return to;
+}
+
+// In full screen they follow the machine shown, as the KVM does. Only on a
+// change: someone may have moved them by hand since.
+void followScreen() {
+  if (now.v[C_MODE] == NONE) return;
+  const long sig = (long)now.v[C_MODE] << 16 | (now.v[C_LEFT] & 0xFF) << 8 | (now.v[C_RIGHT] & 0xFF);
+  if (sig == screenSig) return;
+  const bool first = screenSig == NONE;
+  screenSig = sig;
+  if (first || now.v[C_MODE] != 0) return;
+  const int ch = channelOf(now.v[C_LEFT]);
+  if (alive(ch) && ch != where()) sendDevices(ch);
+}
+
+void moveKvm() {
+  if (kvmAfter == NONE) return;
+  if ((seen[0] != want || seen[1] != want) && millis() - orderedAt < MOVE_WAIT) return;
+  pending[C_KVM_SWITCH] = kvmAfter;
+  kvmAfter = NONE;
+}
+
+String easySwitchJson() {
+  String j = "{\"want\":" + String(want) + ",\"keyboard\":" + String(seen[0]) +
+             ",\"mouse\":" + String(seen[1]) + ",\"channels\":[";
+  for (int i = 0; i < 3; i++)
+    j += String(i ? "," : "") + "{\"input\":" + String(EASY_INPUT[i]) + ",\"alive\":" + (alive(i + 1) ? "true" : "false") + "}";
+  return j + "]}";
+}
+
 // ------------------------------------------------------------------ DDC/CI --
 
 bool ask(uint8_t reg, int &value) {
@@ -505,7 +599,7 @@ void sendState() {
     first = false;
   }
   out("],\"age\":" + (readEver ? String(millis() - readAt) : String("null")));
-  out(",\"board\":" + boardJson() + ",\"error\":");
+  out(",\"board\":" + boardJson() + ",\"easyswitch\":" + easySwitchJson() + ",\"error\":");
   if (!problem) out("null}");
   else out(String("\"") + (problemWith == NONE ? "" : String(CONTROLS[problemWith].name) + ": ") + problem + "\"}");
   server.sendContent(chunk);
@@ -542,11 +636,37 @@ void queueChange(const String &path) {
   reply(202, "{\"queued\":\"" + key + "\",\"value\":" + value + "}");
 }
 
+// An agent says it is alive and where it sees the devices, and hears the order.
+void easySwitchBeat() {
+  const int me = server.arg("me").toInt();
+  if (me < 1 || me > 3) return reply(400, "{\"error\":\"me must be a channel, 1-3\"}");
+  beatAt[me - 1] = millis();
+  beaten[me - 1] = true;
+  const int kb = server.arg("keyboard").toInt(), mouse = server.arg("mouse").toInt();
+  if (kb >= 1 && kb <= 3) seen[0] = kb;
+  if (mouse >= 1 && mouse <= 3) seen[1] = mouse;
+  clientAt = millis();                                  // keep watching the screen for it
+  clientSeen = true;
+  // Once settled, follow where they really are: someone may have used their buttons.
+  if (!moving() && seen[0] != NONE && seen[0] == seen[1]) want = seen[0];
+  reply(200, "{\"want\":" + String(want) + ",\"order\":" + String(order) + "}");
+}
+
 void route() {
   if (refused()) return;
   const String path = server.uri();
   if (server.method() == HTTP_POST && path.startsWith("/api/control/"))
     return queueChange(path.substring(13));
+  if (server.method() == HTTP_POST && path.startsWith("/api/easyswitch/")) {
+    if (server.hasHeader("Origin") && server.header("Origin") != "http://" + server.hostHeader())
+      return reply(403, "{\"error\":\"not from this panel\"}");
+    if (path == "/api/easyswitch/beat") return easySwitchBeat();
+    if (path == "/api/easyswitch/toggle") {
+      const int to = toggleDevices();
+      if (to == NONE) return reply(409, "{\"error\":\"no machine on screen has its agent running\"}");
+      return reply(202, "{\"want\":" + String(to) + "}");
+    }
+  }
   if (server.method() == HTTP_GET) {
     for (auto &f : FILES) {
       if (path != f.path) continue;
@@ -592,6 +712,7 @@ void setup() {
   Wire.setClock(50000);
   Wire.setClockStretchLimit(5000);
 
+  order = ESP.random();                                 // so agents tell a restart from an order
   joinWifi();
   onDrop = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected &) { wifiDrops++; });
   WiFi.setAutoReconnect(true);
@@ -615,6 +736,8 @@ void setup() {
 
 void loop() {
   rest(5);
+  followScreen();
+  moveKvm();
   // Layout first: a source sent along with it belongs on the new layout.
   if (pending[C_MODE] != NONE) return applyPending(C_MODE);
   for (int i = 0; i < COUNT; i++) if (pending[i] != NONE) return applyPending(i);

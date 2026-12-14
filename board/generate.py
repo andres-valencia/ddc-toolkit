@@ -82,6 +82,27 @@ def version():
         return "unknown"
 
 
+def easy_switch():
+    """The machine behind each Easy-Switch channel of the Logitech keyboard and
+    mouse, as an input code, from "easy_switch" in the r45w config, e.g.
+    {"0x31": 1, "0x0f": 2, "0x11": 3}. Inputs listed in "easy_switch_kvm" reach
+    them through a receiver on the monitor's USB hub, so the KVM must point
+    there too: their upstream port comes from the KVM owners."""
+    data = r45w._read_config()
+    raw = data.get("easy_switch") if isinstance(data.get("easy_switch"), dict) else {}
+    via_kvm = {r45w._code_key(str(k)) for k in data.get("easy_switch_kvm") or []}
+    owners = r45w.load_kvm_owners()
+    inputs, ups = [], []
+    for channel in (1, 2, 3):
+        code = next((r45w._code_key(k) for k, v in raw.items() if v == channel), None)
+        code = code if code in r45w.PORTS else None
+        up = next((u for u, c in owners.items() if c == code), None) if code in via_kvm else None
+        inputs.append("NONE" if code is None else str(code))
+        ups.append("NONE" if up is None else str(up))
+    return ["const int EASY_INPUT[3] = {%s};" % ", ".join(inputs),
+            "const int EASY_UPSTREAM[3] = {%s};" % ", ".join(ups)]
+
+
 def c_str(s):
     return json.dumps(s)             # ASCII, and JSON escapes are valid C here
 
@@ -130,6 +151,7 @@ def generate():
            f"#define UPDATE_PASSWORD {c_str(pw['update'])}",
            f"#define VERSION {c_str(version())}",
            *network(),
+           *easy_switch(),
            f"const int PIP = {r45w.PIP}, PANEL_W = {r45w.PANEL_W}, PANEL_H = {r45w.PANEL_H};",
            f"const int SPOT = {r45w.SPOT}, QUIET = {r45w.QUIET * 1000};",
            "const int SHAPES[][2] = {%s};" % ", ".join("{%d, %d}" % s for s in r45w.SHAPES),

@@ -1,0 +1,19 @@
+# Linux: moves the Logitech keyboard and mouse along with the R45w's screen.
+#
+#   python3 -m venv ~/.local/share/r45w-agent/venv
+#   ~/.local/share/r45w-agent/venv/bin/pip install hidapi
+#   printf 'R45W_BOARD=http://192.168.1.240\nR45W_ME=2\n' > ~/.config/r45w/agent.env
+#   systemctl --user enable --now ~/silvestre-ddc/agent/r45w-agent.service
+
+[Unit]
+Description=Moves the Logitech keyboard and mouse along with the R45w's screen
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/r45w/agent.env
+ExecStart=%h/.local/share/r45w-agent/venv/bin/python -I %h/silvestre-ddc/agent/r45w-agent.py run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
