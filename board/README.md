@@ -120,6 +120,14 @@ plain `ddcutil` still use the cable, so close the panel before using them.
 With the board in place the web service is optional. It is still useful for
 reaching the panel over a tailnet, which the board cannot join.
 
+## Checking on it
+
+**Settings → About this board** shows the wifi signal and how often the wifi
+dropped, how long the board has been on and what started it, when it last read
+the monitor, its free memory, its address and the commit it was built from. A
+start by "Power on" is expected after a KVM switch when the board runs from the
+monitor's USB; "A crash" or "A freeze" is not.
+
 ## Where to power it from
 
 **A wall charger** keeps it always on, so it can also turn the monitor back on.

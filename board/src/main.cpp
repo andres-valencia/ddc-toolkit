@@ -54,6 +54,49 @@ bool clientSeen = false, readEver = false, wantFresh = false;
 
 ESP8266WebServer server(80);
 
+// ------------------------------------------------------------ board health --
+
+int wifiDrops = 0;
+WiFiEventHandler onDrop;                                // kept, or it stops counting
+
+// millis() wraps after 49 days; this does not, as long as it is called more
+// often than that.
+uint64_t upMs() {
+  static uint32_t last = 0, wraps = 0;
+  const uint32_t ms = millis();
+  if (ms < last) wraps++;
+  last = ms;
+  return (uint64_t)wraps << 32 | ms;
+}
+
+const char *startReason() {
+  switch (ESP.getResetInfoPtr()->reason) {
+    case REASON_DEFAULT_RST:      return "Power on";
+    case REASON_EXT_SYS_RST:      return "Reset button";
+    case REASON_SOFT_RESTART:     return "Update or wifi setup";
+    case REASON_EXCEPTION_RST:    return "A crash";
+    case REASON_SOFT_WDT_RST:
+    case REASON_WDT_RST:          return "A freeze";
+    case REASON_DEEP_SLEEP_AWAKE: return "Wake from sleep";
+    default:                      return "Unknown";
+  }
+}
+
+String boardJson() {
+  String j = "{\"signal\":" + String(WiFi.RSSI());
+  j += ",\"uptime\":" + String((uint32_t)(upMs() / 1000));
+  j += ",\"start\":\"" + String(startReason()) + "\"";
+  j += ",\"drops\":" + String(wifiDrops);
+  j += ",\"memory\":" + String(ESP.getFreeHeap());
+  j += ",\"address\":\"" + WiFi.localIP().toString() + "\"";
+#ifdef FIXED_ADDRESS
+  j += ",\"fixed\":true";
+#else
+  j += ",\"fixed\":false";
+#endif
+  return j + ",\"version\":\"" VERSION "\"}";
+}
+
 // Many routers forget after a few minutes that the board wants the messages
 // r45w.local depends on, and never ask again. So keep telling them.
 void stayFindable() {
@@ -72,6 +115,7 @@ void rest(unsigned long ms) {
     if (applying == NONE) ArduinoOTA.handle();          // never cut a change in half
     else MDNS.update();
     stayFindable();
+    upMs();
     delay(1);
   } while (millis() - start < ms);
 }
@@ -460,7 +504,8 @@ void sendState() {
     out(String(first ? "\"" : ",\"") + CONTROLS[i].key + "\"");
     first = false;
   }
-  out("],\"age\":" + (readEver ? String(millis() - readAt) : String("null")) + ",\"error\":");
+  out("],\"age\":" + (readEver ? String(millis() - readAt) : String("null")));
+  out(",\"board\":" + boardJson() + ",\"error\":");
   if (!problem) out("null}");
   else out(String("\"") + (problemWith == NONE ? "" : String(CONTROLS[problemWith].name) + ": ") + problem + "\"}");
   server.sendContent(chunk);
@@ -548,6 +593,7 @@ void setup() {
   Wire.setClockStretchLimit(5000);
 
   joinWifi();
+  onDrop = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected &) { wifiDrops++; });
   WiFi.setAutoReconnect(true);
   WiFi.setSleepMode(WIFI_NONE_SLEEP);                   // it is plugged in: answer at once
 

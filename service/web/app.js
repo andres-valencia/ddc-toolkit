@@ -745,6 +745,38 @@
         P.appendChild(box);
       });
     });
+    if (S.board) P.appendChild(boardCard());
+  }
+
+  /* Only the wifi board sends this; the web service on a computer does not. */
+  function duration(sec) {
+    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+    if (d) return d + " d " + h + " h";
+    if (h) return h + " h " + m + " min";
+    return m ? m + " min" : sec + " s";
+  }
+  function signal(dbm) { return dbm >= -60 ? "good" : dbm >= -70 ? "fair" : "weak"; }
+  var BOARD = [
+    ["Wi-Fi signal", function (b) { return b.signal + " dBm · " + signal(b.signal); }],
+    ["Wi-Fi drops", function (b) { return (b.drops || "none") + " since start"; }],
+    ["On for", function (b) { return duration(b.uptime); }],
+    ["Started by", function (b) { return b.start; }],
+    ["Monitor read", function () { return S.age == null ? "not yet" : Math.round(S.age / 1000) + " s ago"; }],
+    ["Free memory", function (b) { return (b.memory / 1024).toFixed(1) + " KB"; }],
+    ["Address", function (b) { return b.address + (b.fixed ? " · fixed" : " · from the router"); }],
+    ["Firmware", function (b) { return b.version.replace(/\+$/, ", modified"); }]
+  ];
+  function boardCard() {
+    var box = fold("About this board"), lead = el("span", "lead"), facts = el("dl", "facts board");
+    box.querySelector("summary").appendChild(lead);
+    box.body.appendChild(facts);
+    BOARD.forEach(function (row) {
+      var dd = el("dd");
+      facts.appendChild(el("dt", null, row[0])); facts.appendChild(dd);
+      paints.push(function () { if (S.board) dd.textContent = row[1](S.board); });
+    });
+    paints.push(function () { if (S.board) lead.textContent = "Wi-Fi " + signal(S.board.signal); });
+    return box;
   }
 
   poll(0);

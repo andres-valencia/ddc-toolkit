@@ -20,6 +20,7 @@ import gzip
 import json
 import os
 import secrets
+import subprocess
 import sys
 
 try:
@@ -71,6 +72,16 @@ def network():
     return out
 
 
+def version():
+    """The commit the firmware was built from, marked if the tree had changes."""
+    try:
+        out = subprocess.run(["git", "describe", "--always", "--dirty=+", "--abbrev=7"],
+                             cwd=HERE, capture_output=True, text=True, timeout=10)
+        return out.stdout.strip() or "unknown"
+    except OSError:
+        return "unknown"
+
+
 def c_str(s):
     return json.dumps(s)             # ASCII, and JSON escapes are valid C here
 
@@ -117,6 +128,7 @@ def generate():
     out = ["// Written by generate.py. Do not edit.", "#pragma once",
            f"#define SETUP_PASSWORD {c_str(pw['setup'])}",
            f"#define UPDATE_PASSWORD {c_str(pw['update'])}",
+           f"#define VERSION {c_str(version())}",
            *network(),
            f"const int PIP = {r45w.PIP}, PANEL_W = {r45w.PANEL_W}, PANEL_H = {r45w.PANEL_H};",
            f"const int SPOT = {r45w.SPOT}, QUIET = {r45w.QUIET * 1000};",

@@ -182,6 +182,7 @@ details:not([open])::details-content{block-size:0}
 .facts{display:grid;grid-template-columns:1fr auto;gap:.5rem .875rem;margin:0;font-size:.875rem}
 .facts dt{color:var(--dim)}
 .facts dd{margin:0;font-family:var(--f-num);text-align:right}
+.facts.board{grid-template-columns:max-content 1fr}
 
 /* level tiles: the whole tile is the slider, and the fill rises like a level */
 .levels{display:grid;grid-template-columns:1fr 1fr;gap:.625rem}
