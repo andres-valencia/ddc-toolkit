@@ -210,6 +210,7 @@ void shown(int out[2]) {
 // someone may have moved them by hand since, and devices already off screen
 // stay where they are unless the screen goes full.
 int shownBefore[2] = {NONE, NONE};
+bool bootFollow = false;
 
 void followScreen() {
   if (now.v[C_MODE] == NONE) return;
@@ -219,13 +220,27 @@ void followScreen() {
   screenSig = sig;
   const int before[2] = {shownBefore[0], shownBefore[1]};
   shown(shownBefore);
+  if (first) { bootFollow = now.v[C_MODE] == 0; return; }
   const int at = where();
-  if (first || at == NONE || at == shownBefore[0] || at == shownBefore[1]) return;
+  if (at == NONE || at == shownBefore[0] || at == shownBefore[1]) return;
   const int half = before[0] == at ? 0 : before[1] == at ? 1 : NONE;
   if (half == NONE && now.v[C_MODE] != 0) return;
   const int next[3] = {half == NONE ? NONE : shownBefore[half], shownBefore[0], shownBefore[1]};
   for (int ch : next)
     if (ch != NONE) { sendDevices(ch); return; }
+}
+
+// In full screen a KVM switch also changes the picture, and it restarts this
+// board, so the change is never seen as one. Once started in full screen, then,
+// the first fresh report of where they are sends them to the machine shown.
+void followAfterStart() {
+  if (!bootFollow) return;
+  if (ordered || now.v[C_MODE] != 0 || millis() > 30000) { bootFollow = false; return; }
+  const int at = fresh(0) ? seen[0] : fresh(1) ? seen[1] : NONE;
+  if (at == NONE) return;
+  bootFollow = false;
+  const int ch = channelOf(now.v[C_LEFT]);
+  if (ch != NONE && ch != at) sendDevices(ch);
 }
 
 void moveKvm() {
@@ -766,6 +781,7 @@ void setup() {
 void loop() {
   rest(5);
   followScreen();
+  followAfterStart();
   moveKvm();
   // Layout first: a source sent along with it belongs on the new layout.
   if (pending[C_MODE] != NONE) return applyPending(C_MODE);

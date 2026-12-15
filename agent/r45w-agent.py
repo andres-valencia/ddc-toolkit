@@ -134,6 +134,7 @@ class Device:
     def __init__(self, link, index):
         self.link, self.index = link, index
         self.features, self.kind, self.name, self.channel = {}, None, None, None
+        self.sent = False
         self.diverted_at = 0.0
 
     def __repr__(self):
@@ -150,6 +151,7 @@ class Agent:
         # Devices fall asleep when left alone and stop answering until touched.
         # One asleep here when an order came is sent on once it wakes: kind -> channel.
         self.owed = {}
+        self.asleep = set()                   # kinds that stopped answering here without being sent
 
     # --- HID++ ---
 
@@ -215,6 +217,7 @@ class Agent:
         ch = self.feature(dev, CHANGE_HOST)
         if ch:
             self.request(dev, ch, 1, bytes([channel - 1]), reply=False)
+            dev.sent = True
             log(f"{dev}: sent to channel {channel}")
 
     # --- presence ---
@@ -237,7 +240,10 @@ class Agent:
                     self.request(dev, 0x00, 1, b"\0\0\x5A", timeout=0.5)
                 except HidppError:
                     if key in self.devices:
-                        log(f"{self.devices.pop(key)}: left")
+                        gone = self.devices.pop(key)
+                        log(f"{gone}: left")
+                        if gone.kind and not gone.sent:
+                            self.asleep.add(gone.kind)
                     if link.indices == [DIRECT]:      # a Bluetooth device that left: open it afresh later
                         self.drop_link(link)
                     continue
@@ -252,6 +258,7 @@ class Agent:
                         log(f"device {i} on {link.label}: cannot identify ({e})")
                         continue
                     self.devices[key] = dev
+                    self.asleep.discard(dev.kind)
                     log(f"{dev}: here, on channel {dev.channel}")
                     want = self.owed.pop(dev.kind, None)
                     if want and dev.channel != want:
@@ -321,9 +328,11 @@ class Agent:
             log("board answering again")
         self.board_ok = True
         # The board knows where each one was last reported. Somewhere else: not ours to send.
-        for kind in list(self.owed):
-            if r.get(kind) not in (None, self.me):
-                del self.owed[kind]
+        # Unknown to it (-1, e.g. after it restarted): this agent's own memory decides.
+        for kind in ("keyboard", "mouse"):
+            if r.get(kind) not in (None, -1, self.me):
+                self.owed.pop(kind, None)
+                self.asleep.discard(kind)
         order, want = r.get("order"), r.get("want")
         if self.order is None or order == self.order:
             self.order = order               # the first one only tells where we are
@@ -334,7 +343,8 @@ class Agent:
             return
         here = {dev.kind for dev in self.devices.values()}
         for kind in ("keyboard", "mouse"):
-            if kind not in here and r.get(kind) == self.me and want != self.me:
+            ours = r.get(kind) == self.me or (r.get(kind) in (None, -1) and kind in self.asleep)
+            if kind not in here and ours and want != self.me:
                 self.owed[kind] = want
                 log(f"{kind} asleep here: it goes to channel {want} once it wakes")
         for dev in list(self.devices.values()):
