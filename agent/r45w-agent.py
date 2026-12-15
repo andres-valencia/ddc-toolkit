@@ -6,7 +6,8 @@ Windows), with the Easy-Switch channel (1-3) that reaches that machine. Every
 second it tells the board which channel each device it sees is on, and hears
 where they should be; when that changes, the machine holding a device sends it
 on, because only that machine can. The Calculator key asks the board to move
-them to the other machine on screen.
+them to the other machine on screen, and so does holding the pointer for a
+moment at the middle of the seam between the two (the hot zone).
 
 Only the HID++ vendor collections are opened (usage page 0xFF00 and up), never
 the keyboard or mouse input collections: keystrokes and pointer motion are not
@@ -15,9 +16,11 @@ read. No administrator rights are needed.
   r45w-agent.py run --board http://192.168.1.240 --me 2
   r45w-agent.py status
   r45w-agent.py toggle --board http://192.168.1.240
+  r45w-agent.py pointer              # what the hot zone sees
 
-Needs the hidapi package (pip install hidapi). On macOS, grant Input Monitoring
-to the Python that runs this.
+Needs the hidapi package (pip install hidapi); on Linux also jeepney, and the
+GNOME Shell extension in agent/gnome-extension for the hot zone. On macOS, grant
+Input Monitoring to the Python that runs this.
 """
 
 import argparse
@@ -128,6 +131,229 @@ def find_links(known):
     return links
 
 
+# ------------------------------------------------------------------ pointer --
+# The hot zone: holding the pointer at the middle of the seam between the two
+# machines on screen moves the keyboard and mouse across, as the Calculator key
+# does. Each system is asked where its pointer is and where the R45w lies among
+# its screens; pointer motion itself is never read.
+
+R45W_VENDOR, R45W_PRODUCT = 0x30AE, 0x67B1     # "LEN", from the monitor's EDID
+EDGE = 3                                       # pixels in from the seam
+RECT_AGAIN = 5.0                               # s: screens can be rearranged
+
+
+class WindowsPointer:
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes as w
+        self.c = ctypes
+        u = self.u = ctypes.WinDLL("user32")
+        try:                                   # real pixels, not ones scaled for this process
+            u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+        except (AttributeError, OSError):
+            u.SetProcessDPIAware()
+
+        class MonitorInfo(ctypes.Structure):
+            _fields_ = [("cbSize", w.DWORD), ("rcMonitor", w.RECT), ("rcWork", w.RECT),
+                        ("dwFlags", w.DWORD), ("szDevice", w.WCHAR * 32)]
+
+        class DisplayDevice(ctypes.Structure):
+            _fields_ = [("cb", w.DWORD), ("DeviceName", w.WCHAR * 32), ("DeviceString", w.WCHAR * 128),
+                        ("StateFlags", w.DWORD), ("DeviceID", w.WCHAR * 128), ("DeviceKey", w.WCHAR * 128)]
+
+        self.MonitorInfo, self.DisplayDevice = MonitorInfo, DisplayDevice
+        self.Each = ctypes.WINFUNCTYPE(w.BOOL, w.HMONITOR, w.HDC, ctypes.c_void_p, w.LPARAM)
+        u.EnumDisplayMonitors.argtypes = [w.HDC, ctypes.c_void_p, self.Each, w.LPARAM]
+        u.GetMonitorInfoW.argtypes = [w.HMONITOR, ctypes.c_void_p]
+        u.EnumDisplayDevicesW.argtypes = [w.LPCWSTR, w.DWORD, ctypes.c_void_p, w.DWORD]
+        u.GetCursorPos.argtypes = [ctypes.POINTER(w.POINT)]
+        u.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        u.GetAsyncKeyState.restype = ctypes.c_short
+        self.point = w.POINT()
+        self.rect, self.rect_at = None, 0.0
+
+    def find(self):
+        c, u, found = self.c, self.u, []
+        wanted = "LEN%04X" % R45W_PRODUCT        # the monitor's id reads MONITOR\LEN67B1\{...}
+
+        def each(hmon, hdc, clip, data):
+            mi = self.MonitorInfo()
+            mi.cbSize = c.sizeof(mi)
+            if u.GetMonitorInfoW(hmon, c.byref(mi)):
+                dd, i = self.DisplayDevice(), 0
+                dd.cb = c.sizeof(dd)
+                while u.EnumDisplayDevicesW(mi.szDevice, i, c.byref(dd), 0):
+                    if wanted in dd.DeviceID.upper():
+                        r = mi.rcMonitor
+                        found.append((r.left, r.top, r.right - r.left, r.bottom - r.top))
+                        break
+                    i += 1
+            return True
+
+        u.EnumDisplayMonitors(None, None, self.Each(each), 0)
+        return found[0] if found else None
+
+    def read(self):
+        if time.time() - self.rect_at > RECT_AGAIN:
+            self.rect, self.rect_at = self.find(), time.time()
+        if not self.u.GetCursorPos(self.c.byref(self.point)):
+            return None
+        held = any(self.u.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02, 0x04))
+        return self.point.x, self.point.y, held, self.rect
+
+
+class MacPointer:
+    def __init__(self):
+        import ctypes as c
+
+        class Point(c.Structure):
+            _fields_ = [("x", c.c_double), ("y", c.c_double)]
+
+        class Size(c.Structure):
+            _fields_ = [("w", c.c_double), ("h", c.c_double)]
+
+        class Rect(c.Structure):
+            _fields_ = [("origin", Point), ("size", Size)]
+
+        g = self.g = c.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        g.CGEventCreate.restype, g.CGEventCreate.argtypes = c.c_void_p, [c.c_void_p]
+        g.CGEventGetLocation.restype, g.CGEventGetLocation.argtypes = Point, [c.c_void_p]
+        g.CFRelease.argtypes = [c.c_void_p]
+        g.CGGetActiveDisplayList.argtypes = [c.c_uint32, c.POINTER(c.c_uint32), c.POINTER(c.c_uint32)]
+        g.CGDisplayBounds.restype, g.CGDisplayBounds.argtypes = Rect, [c.c_uint32]
+        for f in ("CGDisplayVendorNumber", "CGDisplayModelNumber", "CGDisplayIsBuiltin"):
+            getattr(g, f).restype, getattr(g, f).argtypes = c.c_uint32, [c.c_uint32]
+        g.CGEventSourceButtonState.restype = c.c_bool
+        g.CGEventSourceButtonState.argtypes = [c.c_int32, c.c_uint32]
+        self.c = c
+        self.rect, self.rect_at = None, 0.0
+
+    def find(self):
+        g, c = self.g, self.c
+        ids, n = (c.c_uint32 * 16)(), c.c_uint32()
+        if g.CGGetActiveDisplayList(16, ids, c.byref(n)):
+            return None
+        shown = [d for d in ids[:n.value] if g.CGDisplayVendorNumber(d) == R45W_VENDOR and not g.CGDisplayIsBuiltin(d)]
+        exact = [d for d in shown if g.CGDisplayModelNumber(d) == R45W_PRODUCT]
+        for d in exact or shown:
+            b = g.CGDisplayBounds(d)
+            return b.origin.x, b.origin.y, b.size.w, b.size.h
+        return None
+
+    def read(self):
+        if time.time() - self.rect_at > RECT_AGAIN:
+            self.rect, self.rect_at = self.find(), time.time()
+        ev = self.g.CGEventCreate(None)
+        if not ev:
+            return None
+        p = self.g.CGEventGetLocation(ev)
+        self.g.CFRelease(ev)
+        held = any(self.g.CGEventSourceButtonState(0, b) for b in (0, 1, 2))
+        return p.x, p.y, held, self.rect
+
+
+class GnomePointer:
+    """Wayland lets no program read the pointer; a small GNOME Shell extension
+    (agent/gnome-extension) answers for it over D-Bus."""
+
+    def __init__(self):
+        import glob
+        from jeepney import DBusAddress
+        from jeepney.io.blocking import open_dbus_connection
+        self.connector = None
+        for path in glob.glob("/sys/class/drm/card*-*/edid"):
+            with open(path, "rb") as f:
+                e = f.read(12)
+            if len(e) == 12 and (e[8] << 8 | e[9]) == R45W_VENDOR and (e[10] | e[11] << 8) == R45W_PRODUCT:
+                self.connector = path.split("/")[-2].split("-", 1)[1]      # card1-DP-4 -> DP-4
+        self.conn = open_dbus_connection(bus="SESSION")
+        self.addr = DBusAddress("/org/r45w/Pointer", bus_name="org.r45w.Pointer", interface="org.r45w.Pointer")
+
+    def read(self):
+        from jeepney import new_method_call
+        from jeepney.wrappers import unwrap_msg
+        reply = self.conn.send_and_get_reply(new_method_call(self.addr, "Get", "s", (self.connector or "",)), timeout=0.5)
+        x, y, mods, mx, my, mw, mh = unwrap_msg(reply)
+        held = bool(mods & 0x700)                          # Clutter's BUTTON1-3 masks
+        return x, y, held, (mx, my, mw, mh) if mw > 0 else None
+
+
+def make_pointer():
+    if sys.platform == "win32":
+        return WindowsPointer()
+    if sys.platform == "darwin":
+        return MacPointer()
+    return GnomePointer()
+
+
+class HotZone:
+    """The last few pixels of this machine's screen at the seam, in the middle
+    third of its height. Held there for `hold` seconds, with no button down,
+    it fires once; it fires again only after the pointer leaves and comes back,
+    so a pointer left parked there does not send the devices back on return."""
+
+    def __init__(self, hold):
+        self.hold, self.pointer = hold, None
+        self.armed, self.since, self.failing, self.tried = False, None, None, 0.0
+
+    def read(self):
+        if self.pointer is None:
+            if time.time() - self.tried < 30:
+                return None
+            self.tried = time.time()
+            try:
+                self.pointer = make_pointer()
+            except Exception as e:
+                self.fail(f"cannot read the pointer ({e})")
+                return None
+        try:
+            p = self.pointer.read()
+        except Exception as e:
+            self.fail(f"cannot read the pointer ({e})")
+            self.pointer = None                # start afresh: the session may have restarted
+            return None
+        if self.failing:
+            log("hot zone: reading the pointer again")
+            self.failing = None
+        return p
+
+    def fail(self, why):
+        if why != self.failing:
+            log("hot zone:", why)
+        self.failing = why
+
+    def tick(self, side, mouse_here):
+        if not side or not mouse_here:
+            self.armed, self.since = False, None
+            return False
+        p = self.read()
+        if not p:
+            self.since = None
+            return False
+        x, y, held, r = p
+        if not (r and self.inside(x, y, side, r)):
+            self.armed, self.since = True, None
+            return False
+        if not self.armed or held:
+            self.since = None
+            return False
+        if self.since is None:
+            self.since = time.time()
+        if time.time() - self.since < self.hold:
+            return False
+        self.armed, self.since = False, None
+        return True
+
+    @staticmethod
+    def inside(x, y, side, r):
+        left, top, w, h = r
+        if not top + h / 3 <= y < top + 2 * h / 3:
+            return False
+        if side == "left":
+            return left + w - EDGE <= x <= left + w
+        return left <= x < left + EDGE
+
+
 # ----------------------------------------------------------------- devices --
 
 class Device:
@@ -142,8 +368,10 @@ class Device:
 
 
 class Agent:
-    def __init__(self, board=None, me=None):
+    def __init__(self, board=None, me=None, hold=0):
         self.board, self.me = board, me
+        self.zone = HotZone(hold) if hold > 0 else None
+        self.side, self.last_zone = "", 0.0
         self.links, self.devices = [], {}     # devices: (link key, index) -> Device
         self.order, self.pressed, self.board_ok = None, False, None
         self.last_scan = self.last_look = self.last_beat = 0.0
@@ -333,6 +561,7 @@ class Agent:
             if r.get(kind) not in (None, -1, self.me):
                 self.owed.pop(kind, None)
                 self.asleep.discard(kind)
+        self.side = r.get("side") or ""
         order, want = r.get("order"), r.get("want")
         if self.order is None or order == self.order:
             self.order = order               # the first one only tells where we are
@@ -358,7 +587,8 @@ class Agent:
         atexit.register(self.restore)
         # Service managers stop it with SIGTERM, which skips atexit unless handled.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-        log(f"agent for channel {self.me}, board {self.board}")
+        log(f"agent for channel {self.me}, board {self.board}"
+            + (f", hot zone {self.zone.hold:g} s" if self.zone else ", no hot zone"))
         while True:
             now = time.time()
             if now - self.last_scan > SCAN:
@@ -366,6 +596,11 @@ class Agent:
             if now - self.last_beat > BEAT:
                 self.beat()
             self.handle_events()
+            if self.zone and now - self.last_zone > 0.1:
+                self.last_zone = now
+                if self.zone.tick(self.side, bool(self.held("mouse"))):
+                    log("hot zone held")
+                    self.toggle()
             time.sleep(0.02)
 
     def restore(self):
@@ -379,9 +614,11 @@ class Agent:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("command", choices=["run", "status", "toggle"])
+    p.add_argument("command", choices=["run", "status", "toggle", "pointer"])
     p.add_argument("--board", default=os.environ.get("R45W_BOARD", "http://r45w.local"))
-    me = os.environ.get("R45W_ME")
+    me, hold = os.environ.get("R45W_ME"), os.environ.get("R45W_HOLD")
+    p.add_argument("--hold", type=float, default=float(hold) if hold else 2.5,
+                   help="seconds the pointer must stay at the middle of the seam to switch; 0 turns the hot zone off (or R45W_HOLD)")
     p.add_argument("--me", type=int, choices=[1, 2, 3], default=int(me) if me else None,
                    help="this machine's Easy-Switch channel (or R45W_ME)")
     a = p.parse_args()
@@ -392,13 +629,20 @@ def main():
             print("No Logitech device with Easy-Switch is connected to this machine.")
         for d in agent.devices.values():
             print(f"{d.name}: {d.kind or 'other'}, on channel {d.channel}, via {d.link.label}")
+    elif a.command == "pointer":              # what the hot zone sees, for five seconds
+        pointer = make_pointer()
+        for _ in range(10):
+            x, y, held, r = pointer.read()
+            print(f"pointer {x:g},{y:g}" + (" button down" if held else "")
+                  + (f"  R45w at {r[0]:g},{r[1]:g} size {r[2]:g}x{r[3]:g}" if r else "  R45w not found"))
+            time.sleep(0.5)
     elif a.command == "toggle":
         Agent(a.board).toggle()
     else:
         if not a.me:
             p.error("run needs --me: this machine's Easy-Switch channel, 1-3")
         try:
-            Agent(a.board, a.me).run()
+            Agent(a.board, a.me, a.hold).run()
         except KeyboardInterrupt:
             pass
 

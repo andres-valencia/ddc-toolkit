@@ -1,0 +1,7 @@
+{
+  "uuid": "r45w-pointer@ddc-toolkit",
+  "name": "R45W pointer",
+  "description": "Tells the r45w agent where the pointer is, for its hot zone at the seam of the R45w's split screen. Wayland lets no other program read it.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/andres-valencia/ddc-toolkit"
+}

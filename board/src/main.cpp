@@ -243,6 +243,15 @@ void followAfterStart() {
   if (ch != NONE && ch != at) sendDevices(ch);
 }
 
+// The half a machine fills, for its agent's hot zone at the seam: only in PBP,
+// with a different machine on each side.
+const char *sideOf(int ch) {
+  if (now.v[C_MODE] == NONE || now.v[C_MODE] < 0x200) return "";
+  const int l = channelOf(now.v[C_LEFT]), r = channelOf(now.v[C_RIGHT]);
+  if (l == r) return "";
+  return l == ch ? "left" : r == ch ? "right" : "";
+}
+
 void moveKvm() {
   if (kvmAfter == NONE) return;
   if ((seen[0] != want || seen[1] != want) && millis() - orderedAt < MOVE_WAIT) return;
@@ -693,7 +702,8 @@ void easySwitchBeat() {
   // The order's age: one missed while asleep is history, not an order.
   reply(200, "{\"want\":" + String(want) + ",\"order\":" + String(order) +
              ",\"age\":" + String(ordered ? millis() - orderedAt : 0xFFFFFFFFUL) +
-             ",\"keyboard\":" + String(seen[0]) + ",\"mouse\":" + String(seen[1]) + "}");
+             ",\"keyboard\":" + String(seen[0]) + ",\"mouse\":" + String(seen[1]) +
+             ",\"side\":\"" + sideOf(me) + "\"}");
 }
 
 void route() {
