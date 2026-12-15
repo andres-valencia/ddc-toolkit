@@ -666,7 +666,9 @@ void easySwitchBeat() {
   clientSeen = true;
   // Once settled, follow where they really are: someone may have used their buttons.
   if (!moving() && seen[0] != NONE && seen[0] == seen[1]) want = seen[0];
-  reply(200, "{\"want\":" + String(want) + ",\"order\":" + String(order) + "}");
+  // Where each one was last reported: an agent owes the ones asleep on its machine.
+  reply(200, "{\"want\":" + String(want) + ",\"order\":" + String(order) +
+             ",\"keyboard\":" + String(seen[0]) + ",\"mouse\":" + String(seen[1]) + "}");
 }
 
 void route() {

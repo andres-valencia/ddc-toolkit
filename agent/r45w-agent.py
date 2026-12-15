@@ -146,6 +146,9 @@ class Agent:
         self.order, self.pressed, self.board_ok = None, False, None
         self.last_scan = self.last_look = self.last_beat = 0.0
         self.unsent = []                       # messages read while waiting for a reply
+        # Devices fall asleep when left alone and stop answering until touched.
+        # One asleep here when an order came is sent on once it wakes: kind -> channel.
+        self.owed = {}
 
     # --- HID++ ---
 
@@ -222,7 +225,7 @@ class Agent:
             del self.devices[k]
 
     def scan(self):
-        if time.time() - self.last_look > LOOK_AGAIN or not self.links:
+        if time.time() - self.last_look > LOOK_AGAIN or not self.links or self.owed:
             self.links += find_links({l.key for l in self.links})
             self.last_look = time.time()
         for link in list(self.links):
@@ -249,6 +252,12 @@ class Agent:
                         continue
                     self.devices[key] = dev
                     log(f"{dev}: here, on channel {dev.channel}")
+                    want = self.owed.pop(dev.kind, None)
+                    if want and dev.channel != want:
+                        try:
+                            self.send_to(dev, want)
+                        except (HidppError, OSError) as e:
+                            log(f"{dev}: cannot send ({e})")
                 if dev.kind == "keyboard" and self.board and time.time() - dev.diverted_at > REDIVERT:
                     self.divert(dev)
         self.last_scan = time.time()
@@ -310,13 +319,23 @@ class Agent:
         if self.board_ok is False:
             log("board answering again")
         self.board_ok = True
+        # The board knows where each one was last reported. Somewhere else: not ours to send.
+        for kind in list(self.owed):
+            if r.get(kind) not in (None, self.me):
+                del self.owed[kind]
         order, want = r.get("order"), r.get("want")
         if self.order is None or order == self.order:
             self.order = order               # the first one only tells where we are
             return
         self.order = order
+        self.owed = {}
         if not want or want < 1:
             return
+        here = {dev.kind for dev in self.devices.values()}
+        for kind in ("keyboard", "mouse"):
+            if kind not in here and r.get(kind) == self.me and want != self.me:
+                self.owed[kind] = want
+                log(f"{kind} asleep here: it goes to channel {want} once it wakes")
         for dev in list(self.devices.values()):
             if dev.kind and dev.channel != want:
                 try:
