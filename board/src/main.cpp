@@ -130,10 +130,10 @@ bool anyPending() {
 // 1-3, and only the machine holding a device can send it elsewhere. So a small
 // agent runs on each machine (agent/r45w-agent.py): every second it says here
 // which channel each device it sees is on, and it sends its devices on when the
-// order changes. The board decides where they go: in full screen to the machine
-// shown, and on request to the other machine on screen. A machine whose agent
-// is silent is never chosen: devices sent to a machine that is off stay there
-// until someone presses their buttons.
+// order changes. The board decides where they go: along with the screen when
+// the machine holding them leaves it, and on request to the other machine on
+// screen. A machine whose agent is silent is never chosen: devices sent to a
+// machine that is off stay there until someone presses their buttons.
 
 const unsigned long ALIVE = 5000, MOVE_WAIT = 4000, SETTLED = 10000;
 unsigned long beatAt[3];
@@ -191,17 +191,34 @@ int toggleDevices() {
   return to;
 }
 
-// In full screen they follow the machine shown, as the KVM does. Only on a
-// change: someone may have moved them by hand since.
+// The machine shown on each half, left first; NONE where there is none.
+void shown(int out[2]) {
+  out[0] = channelOf(now.v[C_LEFT]);
+  out[1] = now.v[C_MODE] == 0 ? NONE : channelOf(now.v[C_RIGHT]);
+}
+
+// When the screen changes and the machine holding them leaves it, they go to
+// the machine that took its place, else to another one on screen. In full
+// screen they go to the machine shown, as the KVM does. Only on a change:
+// someone may have moved them by hand since, and devices already off screen
+// stay where they are unless the screen goes full.
+int shownBefore[2] = {NONE, NONE};
+
 void followScreen() {
   if (now.v[C_MODE] == NONE) return;
   const long sig = (long)now.v[C_MODE] << 16 | (now.v[C_LEFT] & 0xFF) << 8 | (now.v[C_RIGHT] & 0xFF);
   if (sig == screenSig) return;
   const bool first = screenSig == NONE;
   screenSig = sig;
-  if (first || now.v[C_MODE] != 0) return;
-  const int ch = channelOf(now.v[C_LEFT]);
-  if (alive(ch) && ch != where()) sendDevices(ch);
+  const int before[2] = {shownBefore[0], shownBefore[1]};
+  shown(shownBefore);
+  const int at = where();
+  if (first || at == NONE || at == shownBefore[0] || at == shownBefore[1]) return;
+  const int half = before[0] == at ? 0 : before[1] == at ? 1 : NONE;
+  if (half == NONE && now.v[C_MODE] != 0) return;
+  const int next[3] = {half == NONE ? NONE : shownBefore[half], shownBefore[0], shownBefore[1]};
+  for (int ch : next)
+    if (alive(ch)) { sendDevices(ch); return; }
 }
 
 void moveKvm() {
