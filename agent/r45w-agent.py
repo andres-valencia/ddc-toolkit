@@ -432,13 +432,13 @@ class Agent:
             dev.channel = self.request(dev, ch, 0)[1] + 1
 
     def divert(self, dev, on=True):
-        idx = self.feature(dev, REPROG)
-        if not idx:
-            return
         try:
+            idx = self.feature(dev, REPROG)
+            if not idx:
+                return
             self.request(dev, idx, 3, struct.pack("!HBH", CALCULATOR, DIVERT if on else 0x02, 0))
             dev.diverted_at = time.time()
-        except HidppError as e:
+        except (HidppError, OSError) as e:       # it may leave at any moment
             log(f"{dev}: cannot divert Calculator ({e})")
 
     def send_to(self, dev, channel):
@@ -454,7 +454,9 @@ class Agent:
         link.close()
         self.links = [l for l in self.links if l is not link]
         for k in [k for k, d in self.devices.items() if d.link is link]:
-            del self.devices[k]
+            dev = self.devices.pop(k)
+            if dev.kind and not dev.sent:        # over Bluetooth, falling asleep looks like this
+                self.asleep.add(dev.kind)
 
     def scan(self):
         if time.time() - self.last_look > LOOK_AGAIN or not self.links or self.owed:
@@ -494,6 +496,7 @@ class Agent:
                             self.send_to(dev, want)
                         except (HidppError, OSError) as e:
                             log(f"{dev}: cannot send ({e})")
+                        continue                 # on its way out: nothing more to set up
                 if dev.kind == "keyboard" and self.board and time.time() - dev.diverted_at > REDIVERT:
                     self.divert(dev)
         self.last_scan = time.time()
