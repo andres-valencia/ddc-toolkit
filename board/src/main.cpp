@@ -141,6 +141,7 @@ unsigned long beatAt[3];
 bool beaten[3] = {false, false, false};
 int want = NONE;                                        // channel, 1-3
 int seen[2] = {NONE, NONE};                             // keyboard, mouse: last channel reported
+unsigned long seenAt[2];
 uint32_t order = 0;                                     // changes with every order; set at start
 unsigned long orderedAt = 0;
 bool ordered = false;
@@ -155,8 +156,13 @@ int channelOf(int input) {
   return NONE;
 }
 
+// A device asleep, or on a machine whose agent is silent, is reported by no
+// one: then the last order is the best guess, not the last report.
+bool fresh(int k) { return seen[k] != NONE && millis() - seenAt[k] < ALIVE; }
+int known(int k) { return fresh(k) ? seen[k] : want; }
+
 // Where they are now: the order while they move, else where the keyboard is.
-int where() { return moving() ? want : seen[0] != NONE ? seen[0] : seen[1]; }
+int where() { return moving() ? want : known(0) != NONE ? known(0) : known(1); }
 
 void sendDevices(int ch) {
   want = ch;
@@ -188,7 +194,7 @@ int toggleDevices() {
   const int n = onScreen(on);
   if (!n) return NONE;
   const int to = n == 2 && where() == on[0] ? on[1] : on[0];
-  if (to != where() || seen[0] != to || seen[1] != to) sendDevices(to);
+  if (to != where() || known(0) != to || known(1) != to) sendDevices(to);
   return to;
 }
 
@@ -230,8 +236,8 @@ void moveKvm() {
 }
 
 String easySwitchJson() {
-  String j = "{\"want\":" + String(want) + ",\"keyboard\":" + String(seen[0]) +
-             ",\"mouse\":" + String(seen[1]) + ",\"channels\":[";
+  String j = "{\"want\":" + String(want) + ",\"keyboard\":" + String(known(0)) +
+             ",\"mouse\":" + String(known(1)) + ",\"channels\":[";
   for (int i = 0; i < 3; i++)
     j += String(i ? "," : "") + "{\"input\":" + String(EASY_INPUT[i]) + ",\"alive\":" + (alive(i + 1) ? "true" : "false") + "}";
   return j + "]}";
@@ -661,14 +667,17 @@ void easySwitchBeat() {
   beatAt[me - 1] = millis();
   beaten[me - 1] = true;
   const int kb = server.arg("keyboard").toInt(), mouse = server.arg("mouse").toInt();
-  if (kb >= 1 && kb <= 3) seen[0] = kb;
-  if (mouse >= 1 && mouse <= 3) seen[1] = mouse;
+  if (kb >= 1 && kb <= 3) { seen[0] = kb; seenAt[0] = millis(); }
+  if (mouse >= 1 && mouse <= 3) { seen[1] = mouse; seenAt[1] = millis(); }
   clientAt = millis();                                  // keep watching the screen for it
   clientSeen = true;
   // Once settled, follow where they really are: someone may have used their buttons.
-  if (!moving() && seen[0] != NONE && seen[0] == seen[1]) want = seen[0];
+  // Only from fresh reports: a stale one would undo an order to a sleeping machine.
+  if (!moving() && fresh(0) && fresh(1) && seen[0] == seen[1]) want = seen[0];
   // Where each one was last reported: an agent owes the ones asleep on its machine.
+  // The order's age: one missed while asleep is history, not an order.
   reply(200, "{\"want\":" + String(want) + ",\"order\":" + String(order) +
+             ",\"age\":" + String(ordered ? millis() - orderedAt : 0xFFFFFFFFUL) +
              ",\"keyboard\":" + String(seen[0]) + ",\"mouse\":" + String(seen[1]) + "}");
 }
 

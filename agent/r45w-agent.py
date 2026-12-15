@@ -51,6 +51,7 @@ CALCULATOR = 0x000A                  # control id of the Calculator key
 DIVERT = 0x03                        # divert, and the bit saying the divert bit is meant
 
 BEAT, SCAN, LOOK_AGAIN, REDIVERT = 1.0, 3.0, 10.0, 30.0
+STALE = 10000                        # ms: an order older than this was missed, e.g. asleep
 
 
 def log(*parts):
@@ -329,7 +330,7 @@ class Agent:
             return
         self.order = order
         self.owed = {}
-        if not want or want < 1:
+        if not want or want < 1 or r.get("age", 0) > STALE:
             return
         here = {dev.kind for dev in self.devices.values()}
         for kind in ("keyboard", "mouse"):
