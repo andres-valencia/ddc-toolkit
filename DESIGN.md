@@ -155,7 +155,12 @@ drag it.
   buttons, shown only in PIP, are the tap and keyboard path. Its shape and size
   are in Settings, disabled outside PIP because the monitor ignores them there.
 - **Machines.** One chip per input. A two-cell glyph shows where it is; a
-  keyboard mark shows which machine has the peripherals.
+  keyboard mark shows which machine has the peripherals. With the wifi board's
+  Easy-Switch agents, a keyboard mark and a mouse mark follow the Logitech
+  devices themselves, each on its own.
+- **Keyboard and mouse.** Under the machines, one button does what the
+  Calculator key does: it names the machine it moves them to, and below, where
+  they are now. Disabled, it says why.
 - **Level tile.** The whole tile is the slider. Drag anywhere; the fill rises
   like a level; the value is written once, on release. A native range input sits
   underneath for keyboard and screen readers.

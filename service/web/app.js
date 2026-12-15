@@ -41,7 +41,8 @@
 
   var ICON = {
     swap: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h10.5M10 2l3 3-3 3M13.5 11H3M6 8l-3 3 3 3"/></svg>',
-    kbd: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 7h.01M6.5 7h.01M9 7h.01M11.5 7h.01M5 9.5h6" stroke-linecap="round"/></svg>'
+    kbd: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 7h.01M6.5 7h.01M9 7h.01M11.5 7h.01M5 9.5h6" stroke-linecap="round"/></svg>',
+    mouse: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4.25" y="1.5" width="7.5" height="13" rx="3.75"/><path d="M8 4.25v2.25" stroke-linecap="round"/></svg>'
   };
 
   /* ---- theme ------------------------------------------------------------- */
@@ -84,7 +85,8 @@
   var S = null, C = {}, INPUTS = [], UPS = [];
   var wanted = {};          /* key -> function re-applying the local guess */
   var built = false, busy = false, failing = false, problem = "", problemTimer = 0;
-  var paints = [];          /* settings controls repaint themselves */
+  var paints = [];
+  var devBtn = null;        /* moves the Logitech keyboard and mouse; only with the board */          /* settings controls repaint themselves */
 
   function input(code) { for (var i = 0; i < INPUTS.length; i++) if (INPUTS[i].code === code) return INPUTS[i]; return null; }
   function nm(code) { if (code == null) return "—"; var i = input(code); return i ? (i.alias || i.port) : "0x" + hex(code); }
@@ -104,6 +106,34 @@
     if (!k) return null;
     for (var i = 0; i < UPS.length; i++) if (UPS[i].value === k.value) return UPS[i].owner;
     return null;
+  }
+
+  /* The Logitech keyboard and mouse, moved between machines by their agents.
+     Only the wifi board sends this; without it the keyboard mark follows the KVM. */
+  function ES() { return S && S.easyswitch; }
+  function holder(kind) {            /* the input of the machine holding it, as last reported */
+    var e = ES(), ch = e && e[kind], c = ch >= 1 && e.channels[ch - 1];
+    return c && c.input >= 0 ? c.input : null;
+  }
+  function agentOn(code) { var e = ES(); return !!e && e.channels.some(function (c) { return c.input === code && c.alive; }); }
+  function devTarget() {             /* as the board decides: the other machine on screen */
+    var on = [];
+    [L(), two() ? R() : null].forEach(function (c) { if (c != null && agentOn(c) && on.indexOf(c) < 0) on.push(c); });
+    if (!on.length) return null;
+    return on.length === 2 && holder("keyboard") === on[0] ? on[1] : on[0];
+  }
+  function devWhere() {
+    var k = holder("keyboard"), m = holder("mouse");
+    if (k == null && m == null) return "Not seen yet";
+    if (k === m) return "Now on " + nm(k);
+    return "Keyboard on " + (k == null ? "?" : nm(k)) + ", mouse on " + (m == null ? "?" : nm(m));
+  }
+  function moveDevices() {
+    var to = devTarget();
+    fetch("/api/easyswitch/toggle", {method: "POST"})
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "HTTP " + r.status); }); })
+      .then(function () { say("Keyboard and mouse going to " + nm(to) + "."); poll(3000); })
+      .catch(function (e) { showProblem("Not moved: " + e.message); });
   }
 
   /* local guesses: each sets an absolute expected value, so re-applying is safe */
@@ -314,13 +344,23 @@
       b.appendChild(el("span", "n")); b.appendChild(el("span", "p"));
       var side = el("span", "side"), loc = el("span", "loc");
       loc.appendChild(el("i")); loc.appendChild(el("i")); side.appendChild(loc);
-      var k = el("span", "kbd"); k.innerHTML = ICON.kbd; side.appendChild(k);
+      var marks = el("span", "marks"), k = el("span", "kbd"), m = el("span", "ms");
+      k.innerHTML = ICON.kbd; m.innerHTML = ICON.mouse;
+      marks.appendChild(k); marks.appendChild(m); side.appendChild(marks);
       b.appendChild(side);
       wireChip(b, i.code);
       tray.appendChild(b);
       return b;
     });
     P.appendChild(tray);
+    devBtn = null;
+    if (ES()) {                        /* what the Calculator key does, from here */
+      devBtn = el("button", "devbtn"); devBtn.type = "button";
+      var ic = el("span", "ic"); ic.innerHTML = ICON.kbd + ICON.mouse;
+      devBtn.appendChild(ic); devBtn.appendChild(el("span", "t")); devBtn.appendChild(el("span", "s"));
+      devBtn.onclick = moveDevices;
+      P.appendChild(devBtn);
+    }
     wireSeam(); wireInset();
     app.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
@@ -497,7 +537,17 @@
     if (ok && h) place(h, code); else paint();
   }
 
+  function paintDevices() {
+    if (!devBtn) return;
+    var to = devTarget(), there = to != null && holder("keyboard") === to && holder("mouse") === to;
+    devBtn.disabled = to == null || there;
+    devBtn.querySelector(".t").textContent = to == null ? "No machine on screen runs the agent"
+      : there ? "Keyboard and mouse are here" : "Move keyboard and mouse to " + nm(to);
+    devBtn.querySelector(".s").textContent = devWhere();
+  }
+
   function paintScreen() {
+    paintDevices();
     var l = layout(), full = l === "full", pip = l === "pip", dragging = scr.classList.contains("dragging");
     scr.classList.toggle("pip", pip);
     var box = (S && S.inset) || [0, 0, 1280, 360], at = C.inset && C.inset.value != null ? C.inset.value : 100;
@@ -534,7 +584,10 @@
       b.setAttribute("aria-pressed", String(k === l));
       b.disabled = k === "rwide" && (!two() || pip);
     });
-    var kb = keyboardOwner();
+    var kb = ES() ? holder("keyboard") : keyboardOwner(), ms = ES() ? holder("mouse") : null;
+    var has = function (code) {
+      return kb === code && ms === code ? ", has the keyboard and mouse" : kb === code ? ", has the keyboard" : ms === code ? ", has the mouse" : "";
+    };
     chips.forEach(function (b) {
       var code = +b.dataset.code;
       var where = L() === code ? (full ? "full" : "left") : (!full && R() === code ? "right" : null);
@@ -545,10 +598,11 @@
       b.querySelector(".n").textContent = nm(code);
       b.querySelector(".p").textContent = portOf(code);   /* nothing when it is already the name */
       b.classList.toggle("haskb", kb === code);
+      b.classList.toggle("hasms", ms === code);
       b.classList.toggle("target", pickSide != null);
       b.setAttribute("aria-pressed", String(armed === code));
       b.setAttribute("aria-label", nm(code) + ", " + (where === "full" ? "full screen" : where ? "on the " + spot(where) : "off screen")
-        + (kb === code ? ", has the keyboard" : "") + ". Drag it onto the screen, or select it and then choose where.");
+        + has(code) + ". Drag it onto the screen, or select it and then choose where.");
     });
   }
 
@@ -747,6 +801,7 @@
         W.appendChild(box);
       });
     });
+    if (ES()) wraps[wraps.length - 1].appendChild(agentsCard());
     if (S.board) wraps[wraps.length - 1].appendChild(boardCard());
   }
 
@@ -778,6 +833,33 @@
       paints.push(function () { if (S.board) dd.textContent = row[1](S.board); });
     });
     paints.push(function () { if (S.board) lead.textContent = "Wi-Fi " + signal(S.board.signal); });
+    return box;
+  }
+
+  /* One row per machine set up for Easy-Switch: is its agent running. */
+  function agentsCard() {
+    var box = fold("Keyboard and mouse agents"), lead = el("span", "lead"), facts = el("dl", "facts board");
+    box.querySelector("summary").appendChild(lead);
+    box.body.appendChild(facts);
+    box.body.appendChild(el("p", "note-s", "An agent on each machine moves the Logitech keyboard and mouse along with the screen. A machine whose agent is not running is never chosen."));
+    var rows = ES().channels.map(function (c, i) {
+      var dd = el("dd");
+      facts.appendChild(el("dt", null, c.input >= 0 ? nm(c.input) : "Channel " + (i + 1)));
+      facts.appendChild(dd);
+      return dd;
+    });
+    paints.push(function () {
+      var e = ES(); if (!e) return;
+      var n = 0;
+      e.channels.forEach(function (c, i) {
+        if (c.alive) n++;
+        var what = [];
+        if (e.keyboard === i + 1) what.push("keyboard");
+        if (e.mouse === i + 1) what.push("mouse");
+        rows[i].textContent = (c.alive ? "running" : "not running") + (what.length ? " · has the " + what.join(" and ") : "");
+      });
+      lead.textContent = n + " of " + e.channels.length + " running";
+    });
     return box;
   }
 
