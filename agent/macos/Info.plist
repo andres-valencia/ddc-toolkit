@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>com.r45w.agent</string>
+	<key>CFBundleName</key><string>R45W Agent</string>
+	<key>CFBundleExecutable</key><string>r45w-agent</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>LSUIElement</key><true/>
+	<key>LSBackgroundOnly</key><true/>
+	<key>NSLocalNetworkUsageDescription</key><string>Talks to the R45W board on the local network to know which computer the keyboard and mouse belong to.</string>
+</dict>
+</plist>

@@ -6,7 +6,9 @@ the other machine, and set brightness, colour or volume — from a terminal, or
 from your phone.
 
 It works over **DDC/CI**, the channel already inside your video cable, so
-nothing extra is plugged in and nothing runs on the machines being switched.
+nothing extra is plugged in and nothing runs on the machines being switched
+(only moving a Logitech keyboard and mouse along needs an [agent](agent/README.md)
+on each).
 Runs on **Linux with `ddcutil`**, including over the DisplayPort of an NVIDIA
 card with the proprietary driver — the combination most often reported as
 broken.
@@ -195,6 +197,13 @@ talking to the monitor at once garble each other's answers:
 r45w board 192.168.1.240        # or its name; --clear to undo
 ```
 
+### A Logitech keyboard and mouse that follow the screen
+
+With the board in place, [`agent/`](agent/README.md) moves an Easy-Switch
+keyboard and mouse between up to three machines along with the picture, with one
+key, or by holding the pointer where the two pictures meet. It needs no KVM: each
+machine can use its own receiver or Bluetooth.
+
 ---
 
 ## How it is put together
@@ -209,6 +218,8 @@ service/web/         The interface: plain HTML, CSS and JS, with its own fonts
                      and icons. No build step, nothing loaded from elsewhere.
 board/               The same panel as firmware for a wifi board. Its control
                      table and interface are generated from the two above.
+agent/               Runs on each machine to move a Logitech keyboard and mouse
+                     along with the screen. Coordinated by the board.
 tools/ddc-snap       VCP register dump and diff, for further exploration.
 DESIGN.md            The interface's tokens and rules.
 ```
@@ -357,7 +368,8 @@ is no hypothesis about what it does.
 
 **Going full screen on an input bound to the KVM takes the keyboard and mouse
 with it.** In full screen the peripherals follow the video input, and this
-cannot be prevented over DDC.
+cannot be prevented over DDC. It works the other way too: switching the KVM in
+full screen changes the picture.
 
 **Pairing with a 60 Hz source drops the whole panel to 60 Hz**, not just that
 window. The UI shows the refresh rate in its header for exactly this reason.

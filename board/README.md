@@ -120,6 +120,12 @@ plain `ddcutil` still use the cable, so close the panel before using them.
 With the board in place the web service is optional. It is still useful for
 reaching the panel over a tailnet, which the board cannot join.
 
+## Moving a Logitech keyboard and mouse
+
+The board can also keep an Easy-Switch keyboard and mouse on the machine you are
+looking at, with a small agent on each machine. Setup is in
+[`agent/README.md`](../agent/README.md).
+
 ## Checking on it
 
 **Settings → About this board** shows the wifi signal and how often the wifi

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- launchd does not expand ~, so replace HOME_DIR with your home folder; agent/README.md does it with sed. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>com.r45w.agent</string>
+	<key>ProgramArguments</key>
+	<array><string>HOME_DIR/r45w-agent/R45W Agent.app/Contents/MacOS/r45w-agent</string></array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>R45W_BOARD</key><string>http://192.168.1.240</string>
+		<key>R45W_ME</key><string>1</string>
+	</dict>
+	<key>WorkingDirectory</key><string>HOME_DIR/r45w-agent</string>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>StandardOutPath</key><string>HOME_DIR/r45w-agent/agent.log</string>
+	<key>StandardErrorPath</key><string>HOME_DIR/r45w-agent/agent.log</string>
+</dict>
+</plist>
