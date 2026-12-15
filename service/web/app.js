@@ -115,10 +115,11 @@
     var e = ES(), ch = e && e[kind], c = ch >= 1 && e.channels[ch - 1];
     return c && c.input >= 0 ? c.input : null;
   }
+  function takes(code) { var e = ES(); return !!e && e.channels.some(function (c) { return c.input === code; }); }
   function agentOn(code) { var e = ES(); return !!e && e.channels.some(function (c) { return c.input === code && c.alive; }); }
   function devTarget() {             /* as the board decides: the other machine on screen */
     var on = [];
-    [L(), two() ? R() : null].forEach(function (c) { if (c != null && agentOn(c) && on.indexOf(c) < 0) on.push(c); });
+    [L(), two() ? R() : null].forEach(function (c) { if (c != null && takes(c) && on.indexOf(c) < 0) on.push(c); });
     if (!on.length) return null;
     return on.length === 2 && holder("keyboard") === on[0] ? on[1] : on[0];
   }
@@ -541,9 +542,10 @@
     if (!devBtn) return;
     var to = devTarget(), there = to != null && holder("keyboard") === to && holder("mouse") === to;
     devBtn.disabled = to == null || there;
-    devBtn.querySelector(".t").textContent = to == null ? "No machine on screen runs the agent"
+    devBtn.querySelector(".t").textContent = to == null ? "No machine on screen takes them"
       : there ? "Keyboard and mouse are here" : "Move keyboard and mouse to " + nm(to);
-    devBtn.querySelector(".s").textContent = devWhere();
+    devBtn.querySelector(".s").textContent = devWhere()
+      + (to != null && !there && !agentOn(to) ? " · " + nm(to) + " is asleep or off" : "");
   }
 
   function paintScreen() {
@@ -841,7 +843,7 @@
     var box = fold("Keyboard and mouse agents"), lead = el("span", "lead"), facts = el("dl", "facts board");
     box.querySelector("summary").appendChild(lead);
     box.body.appendChild(facts);
-    box.body.appendChild(el("p", "note-s", "An agent on each machine moves the Logitech keyboard and mouse along with the screen. A machine whose agent is not running is never chosen."));
+    box.body.appendChild(el("p", "note-s", "An agent on each machine moves the Logitech keyboard and mouse along with the screen. They still go to a machine on screen whose agent is not running: an asleep one wakes when you touch them; from one that is off, only their own buttons bring them back."));
     var rows = ES().channels.map(function (c, i) {
       var dd = el("dd");
       facts.appendChild(el("dt", null, c.input >= 0 ? nm(c.input) : "Channel " + (i + 1)));

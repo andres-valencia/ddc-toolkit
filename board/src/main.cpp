@@ -132,8 +132,9 @@ bool anyPending() {
 // which channel each device it sees is on, and it sends its devices on when the
 // order changes. The board decides where they go: along with the screen when
 // the machine holding them leaves it, and on request to the other machine on
-// screen. A machine whose agent is silent is never chosen: devices sent to a
-// machine that is off stay there until someone presses their buttons.
+// screen. Only machines on screen are chosen, even with their agent silent: an
+// asleep one wakes when they arrive and are touched. One that is off shows no
+// picture, and its devices stay there until someone presses their buttons.
 
 const unsigned long ALIVE = 5000, MOVE_WAIT = 4000, SETTLED = 10000;
 unsigned long beatAt[3];
@@ -168,7 +169,7 @@ void sendDevices(int ch) {
   kvmAfter = up != NONE && now.v[C_KVM_SWITCH] != up ? up : NONE;
 }
 
-// The machines on screen whose agent is running, left first.
+// The machines on screen that take the devices, left first.
 int onScreen(int out[2]) {
   const int mode = now.v[C_MODE];
   if (mode == NONE) return 0;
@@ -176,7 +177,7 @@ int onScreen(int out[2]) {
   int n = 0;
   for (int in : inputs) {
     const int ch = channelOf(in);
-    if (alive(ch) && (n == 0 || out[0] != ch)) out[n++] = ch;
+    if (ch != NONE && (n == 0 || out[0] != ch)) out[n++] = ch;
   }
   return n;
 }
@@ -218,7 +219,7 @@ void followScreen() {
   if (half == NONE && now.v[C_MODE] != 0) return;
   const int next[3] = {half == NONE ? NONE : shownBefore[half], shownBefore[0], shownBefore[1]};
   for (int ch : next)
-    if (alive(ch)) { sendDevices(ch); return; }
+    if (ch != NONE) { sendDevices(ch); return; }
 }
 
 void moveKvm() {
@@ -682,7 +683,7 @@ void route() {
     if (path == "/api/easyswitch/beat") return easySwitchBeat();
     if (path == "/api/easyswitch/toggle") {
       const int to = toggleDevices();
-      if (to == NONE) return reply(409, "{\"error\":\"no machine on screen has its agent running\"}");
+      if (to == NONE) return reply(409, "{\"error\":\"no machine on screen takes the keyboard and mouse\"}");
       return reply(202, "{\"want\":" + String(to) + "}");
     }
   }
